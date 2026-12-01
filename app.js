@@ -1,8 +1,3 @@
-// ============================================================
-// 1) CONFIGURACIÓN DE FIREBASE
-// Consola de Firebase → Configuración del proyecto → Tus apps → Web.
-// Mientras haya "PEGA_", la app muestra datos de ejemplo y no toca Firebase.
-// ============================================================
 const FIREBASE_CONFIG = {
   apiKey: "AIzaSyCj9EFD35QoowMRU4qd9MPNnaew9LXS6Xw",
   authDomain: "migajas-99d8b.firebaseapp.com",
@@ -13,37 +8,32 @@ const FIREBASE_CONFIG = {
 };
 const FIREBASE_LISTO = !FIREBASE_CONFIG.apiKey.startsWith("PEGA_");
 
-// ============================================================
-// 2) ESTADO DE LA APP
-// ============================================================
 const estado = {
   ranking: [
     { nombre: "Josh", puntos: 480 }, { nombre: "Marco", puntos: 410 },
     { nombre: "Kevin", puntos: 350 }, { nombre: "Ana", puntos: 220 }
   ],
   progreso: { nivel: "Centro de Morelia", panes: 48, vidas: 2, puntos: 480 },
-  fuente: "ejemplo",   // "ejemplo" o "firebase"
-  usuario: null,       // usuario autenticado (Firebase Auth)
-  miScore: null        // documento scores/{uid} del jugador actual
+  fuente: "ejemplo",
+  usuario: null,
+  miScore: null,
+  perfil: null
 };
 
-// ===== Contenido fijo del juego (lore, mundos, enemigos) =====
 const MUNDOS = [
-  { nombre: "Nivel 1 · Ciudad Industrial", sub: "Fábricas, tuberías y vapor",
+  { nombre: "Nivel 1 · Ciudad Industrial", sub: "Fábricas, tuberías y vapor", img: "img/nivel1_industrial.webp",
     desc: "Los patios de las fábricas esconden conchas y cuernos entre cajas y tuberías, pero están custodiados por perros con mal genio. Corre entre plataformas, ductos de vapor y bodegas de harina sin detenerse.",
     amb: "Ambientada en la zona industrial de Morelia, Michoacán." },
-  { nombre: "Nivel 2 · Centro de Morelia", sub: "Arcos, plaza y mercado",
+  { nombre: "Nivel 2 · Centro de Morelia", sub: "Arcos, plaza y mercado", img: "img/nivel2_catedral.webp",
     desc: "Del mercado a los Arcos: aceras llenas de vida, puestos de pan en cada esquina y cuervos que merodean por los techos esperando el descuido perfecto para robarte un pan.",
     amb: "Ambientada en el Centro Histórico de Morelia, Michoacán." }
 ];
 
 const ENEMIGOS = [
-  { nombre: "Perro del rumbo", rol: "Enemigo terrestre", peligro: 60,
+  { nombre: "Perro del rumbo", rol: "Enemigo terrestre", peligro: 60, img: "img/enemigo_perro.png",
     desc: "Patrulla los patios industriales. En cuanto te ve cruzar su territorio, corre tras ti y no se detiene fácilmente. Si te alcanza, te quita panes y vida." },
-  { nombre: "Cuervo ladrón", rol: "Enemigo aéreo", peligro: 45,
-    desc: "Vuela bajo entre los arcos del Centro y te arrebata un pan cuando menos lo esperas. Suerte esquivarlo: llega desde arriba y en silencio." },
-  { nombre: "Jefe final", rol: "Jefe · en desarrollo", peligro: 100,
-    desc: "Identidad en secreto: se rumorea que guarda el último pan de Morelia. Cuando su diseño esté listo, este espacio contará su historia." }
+  { nombre: "Cuervo ladrón", rol: "Enemigo aéreo", peligro: 45, img: "img/enemigo_cuervo.png",
+    desc: "Vuela bajo entre los arcos del Centro y te arrebata un pan cuando menos lo esperas. Suerte esquivarlo: llega desde arriba y en silencio." }
 ];
 
 const COMO_JUGAR = [
@@ -54,10 +44,7 @@ const COMO_JUGAR = [
   "Llega a la meta para pasar al siguiente nivel y sumar tus puntos al ranking."
 ];
 
-// ============================================================
-// 3) CONEXIÓN CON FIREBASE (se activa al configurar FIREBASE_CONFIG)
-// ============================================================
-let fb = null; // { appMod, authMod, fsMod, auth, db }
+let fb = null;
 
 async function conectarFirebase() {
   if (!FIREBASE_LISTO || fb) return;
@@ -75,6 +62,7 @@ async function conectarFirebase() {
     authMod.onAuthStateChanged(auth, u => {
       estado.usuario = u;
       cargarMiScore();
+      escucharPerfil();
       navegar();
     });
     observarRanking();
@@ -83,7 +71,6 @@ async function conectarFirebase() {
   }
 }
 
-/** Ranking global en vivo: colección scores ordenada por puntos. */
 function observarRanking() {
   const { fsMod, db } = fb;
   const q = fsMod.query(
@@ -92,13 +79,22 @@ function observarRanking() {
     fsMod.limit(20)
   );
   fsMod.onSnapshot(q, snap => {
-    estado.ranking = snap.docs.map(d => ({ nombre: d.data().nombre, puntos: d.data().puntos }));
+    estado.ranking = snap.docs.map(d => {
+      const v = d.data();
+      return {
+        uid: d.id,
+        nombre: v.nombre ?? "Anónimo",
+        puntos: v.puntos ?? 0,
+        nivel: v.nivel ?? "",
+        panes: v.panes ?? null,
+        fecha: v.fecha ?? null
+      };
+    });
     estado.fuente = "firebase";
     if (rutaActual() === "ranking") navegar();
   }, err => console.warn("Ranking:", err.message));
 }
 
-/** Progreso del jugador autenticado: documento scores/{uid}. */
 function cargarMiScore() {
   if (!fb || !estado.usuario) { estado.miScore = null; return; }
   const { fsMod, db } = fb;
@@ -111,7 +107,16 @@ function cargarMiScore() {
   }, err => console.warn("Progreso:", err.message));
 }
 
-// ===== Login (correo y contraseña) =====
+function escucharPerfil() {
+  if (!fb || !estado.usuario) { estado.perfil = null; return; }
+  const { fsMod, db } = fb;
+  const ref = fsMod.doc(db, "jugadores", estado.usuario.uid);
+  fsMod.onSnapshot(ref, s => {
+    estado.perfil = s.exists() ? s.data() : null;
+    if (["perfil", "ranking"].includes(rutaActual())) navegar();
+  }, err => console.warn("Perfil:", err.message));
+}
+
 const ERRORES_AUTH = {
   "auth/invalid-credential": "Correo o contraseña incorrectos.",
   "auth/wrong-password": "Correo o contraseña incorrectos.",
@@ -130,46 +135,86 @@ async function entrar(correo, clave) {
   } catch (e) { return ERRORES_AUTH[e.code] || "No se pudo iniciar sesión: " + e.message; }
 }
 
-async function crearCuenta(correo, clave) {
+async function crearCuenta(correo, clave, nombre) {
   const { authMod, fsMod, auth, db } = fb;
   try {
+    const nick = (nombre || "").trim();
+    if (nick.length < 2) return "Escribe tu nombre de jugador (mínimo 2 letras).";
     const cred = await authMod.createUserWithEmailAndPassword(auth, correo, clave);
+    try { await authMod.updateProfile(cred.user, { displayName: nick }); } catch (_) {}
     await fsMod.setDoc(fsMod.doc(db, "jugadores", cred.user.uid), {
-      nombre: correo.split("@")[0],
-      creado: fsMod.serverTimestamp()
+      nombre: nick,
+      correo: correo.trim(),
+      creado: fsMod.serverTimestamp(),
+      mejorPuntaje: 0,
+      partidas: 0
     });
     return null;
   } catch (e) { return ERRORES_AUTH[e.code] || "No se pudo crear la cuenta: " + e.message; }
 }
 
+async function cambiarNombre(nuevo) {
+  const nick = (nuevo || "").trim();
+  if (nick.length < 2) return "El nombre necesita al menos 2 letras.";
+  const { authMod, fsMod, auth, db } = fb;
+  try {
+    await authMod.updateProfile(auth.currentUser, { displayName: nick });
+    await fsMod.setDoc(fsMod.doc(db, "jugadores", auth.currentUser.uid), { nombre: nick }, { merge: true });
+    return null;
+  } catch (e) { return "No se pudo guardar el nombre: " + e.message; }
+}
+
 function salir() { fb.authMod.signOut(fb.auth); }
 
-// ============================================================
-// 4) PIEZAS REUTILIZABLES (funciones que devuelven HTML)
-// ============================================================
 const ICONO_LOGO = `<svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="2"/><circle cx="9" cy="10" r="1.8"/><path d="M4.5 18l4.8-4.8 3.4 3.4 3.1-3.1 3.7 3.7"/></svg>`;
 
-const slot = (etiqueta, extra = "") =>
-  `<figure class="slot ${extra}" role="img" aria-label="Espacio reservado para el logo: ${etiqueta}">
-     ${ICONO_LOGO}<b>${etiqueta}</b><small>Logo por definir</small>
-   </figure>`;
+const slot = (etiqueta, extra = "", src = "") => src
+  ? `<figure class="slot con-img ${extra}">
+       <img src="${src}" alt="${etiqueta}" ${extra.startsWith("xl") ? "" : 'loading="lazy"'}>
+     </figure>`
+  : `<figure class="slot ${extra}" role="img" aria-label="Espacio reservado para el logo: ${etiqueta}">
+       ${ICONO_LOGO}<b>${etiqueta}</b><small>Logo por definir</small>
+     </figure>`;
 
 const stat = (valor, etiqueta) => `<div class="stat"><b>${valor}</b>${etiqueta}</div>`;
 const chip = t => `<span class="chip">${t}</span>`;
-const filaRanking = (j, i, max) =>
-  `<div class="row"><b>${i + 1}</b><span>${j.nombre}</span><b>${j.puntos}</b>
-   <div class="bar" style="width:${(j.puntos / max) * 100}%"></div></div>`;
-const podio = (j, pos) =>
-  `<div class="podio p${pos}"><b class="medalla">${pos}</b><span>${j.nombre}</span><b>${j.puntos} pts</b></div>`;
 
-// ============================================================
-// 5) VISTAS
-// ============================================================
+const COLORES_AVATAR = ["#8B5A2B", "#E0A33A", "#A37B52", "#C0492B", "#4E2F1A"];
+const inicialNombre = n => ((n || "").trim().charAt(0) || "?").toUpperCase();
+function colorAvatar(n) {
+  let h = 0;
+  for (const c of (n || "?")) h = (h * 31 + c.charCodeAt(0)) % 997;
+  return COLORES_AVATAR[h % COLORES_AVATAR.length];
+}
+const avatar = (nombre, cls = "") => {
+  const fondo = colorAvatar(nombre);
+  const claro = fondo === "#E0A33A";
+  return `<span class="avatar ${cls}" style="background:${fondo};color:${claro ? "var(--choco)" : "var(--masa)"}">${inicialNombre(nombre)}</span>`;
+};
+const nombreJugadorActual = () =>
+  (estado.usuario && (estado.usuario.displayName || (estado.perfil && estado.perfil.nombre))) || "";
+
+const filaRanking = (j, i, max) => {
+  const soyYo = estado.usuario && (j.uid === estado.usuario.uid || j.nombre === nombreJugadorActual());
+  const fecha = j.fecha ? new Date(j.fecha).toLocaleDateString("es-MX") : "";
+  const meta = [j.nivel && j.nivel !== "Aún sin jugar" ? j.nivel : "", fecha].filter(Boolean).join(" · ");
+  return `<div class="row${soyYo ? " yo" : ""}">
+    <b class="pos">${i + 1}</b>
+    ${avatar(j.nombre)}
+    <span class="r-nombre">${j.nombre}${soyYo ? ' <em class="tu">tú</em>' : ""}</span>
+    <span class="r-meta">${meta}</span>
+    <b class="r-pts">${j.puntos}</b>
+    <div class="bar" style="width:${(j.puntos / max) * 100}%"></div>
+  </div>`;
+};
+const podio = (j, pos) =>
+  `<div class="podio p${pos}"><b class="medalla">${pos}</b>${avatar(j.nombre, "grande")}<span>${j.nombre}</span><b>${j.puntos} pts</b></div>`;
+
 const vistas = {
   inicio: () => `
     <section class="hero">
-      ${slot("Logo de Josh y los Panes", "xl")}
-      <h1>Josh y los Panes</h1>
+      ${slot("Logo de Migajas", "xl", "img/logo_migajas.webp")}
+      <h1>Migajas</h1>
       <p class="lema">“Un día sin pan es un día perdido.”</p>
       <p class="intro">Juego de plataformas 2D inspirado en Morelia, Michoacán. Acompaña a Josh por la Ciudad Industrial y el Centro Histórico recogiendo panes mientras esquiva perros y cuervos, y prepárate para el jefe final.</p>
       <div class="acciones">
@@ -177,7 +222,7 @@ const vistas = {
         <a class="btn alt" href="#ranking">Ver ranking</a>
         <button class="btn alt" id="instalar" hidden>Instalar app</button>
       </div>
-      <div class="chips centro">${chip("2 mundos")}${chip("3 enemigos")}${chip("1 jefe final en camino")}${chip("Hecho en Unity")}</div>
+      <div class="chips centro">${chip("2 mundos")}${chip("2 enemigos")}${chip("1 jefe final en camino")}${chip("Hecho en Unity")}</div>
     </section>`,
 
   juego: () => `
@@ -188,15 +233,15 @@ const vistas = {
     <h3>Mundos</h3>
     ${MUNDOS.map(m => `
       <article class="card">
-        ${slot("Logo de " + m.nombre.split(" · ")[1], "md")}
+        ${slot(m.nombre, "md banner", m.img)}
         <h4>${m.nombre}</h4>
         <p class="sub">${m.sub}</p>
         <p>${m.desc}</p>
         <p class="amb">${m.amb}</p>
       </article>`).join("")}
     <article class="card breve">
-      ${slot("Logo del jefe final", "md")}
-      <h4>Jefe final · Próximamente</h4>
+      ${slot("Jefe final", "md sprite", "img/jefe_perro.png")}
+      <h4>Jefe final</h4>
       <p class="sub">Identidad en secreto</p>
       <p>El guardián del último pan de Morelia sigue en desarrollo. Cuando el diseño esté listo, este espacio contará su historia y su arena de batalla.</p>
     </article>
@@ -204,7 +249,7 @@ const vistas = {
     <h3>Enemigos</h3>
     ${ENEMIGOS.map(e => `
       <article class="card ficha">
-        ${slot("Logo de " + e.nombre, "md")}
+        ${slot(e.nombre, "md sprite", e.img)}
         <div class="ficha-info">
           <h4>${e.nombre}</h4>
           <p class="sub">${e.rol}</p>
@@ -234,7 +279,6 @@ const vistas = {
   },
 
   progreso: () => {
-    // Sin Firebase configurado: datos de ejemplo + aviso
     if (!fb) {
       const p = estado.progreso;
       return `<h2>Mi progreso</h2>
@@ -244,23 +288,12 @@ const vistas = {
         <p>Nivel actual: <b>${p.nivel}</b>.</p>
         <p class="nota">Datos de ejemplo. Pega la configuración de tu proyecto Firebase al inicio de <b>app.js</b> (ver guía) para activar el login y tu progreso real.</p>`;
     }
-    // Con Firebase pero sin sesión: formulario de login
     if (!estado.usuario) {
       return `<h2>Mi progreso</h2>
         <p>Entra con tu cuenta para ver tus panes, vidas y puntos reales sincronizados desde el juego.</p>
-        <form id="form-login" class="card login">
-          <label for="correo">Correo</label>
-          <input type="email" id="correo" required autocomplete="email">
-          <label for="clave">Contraseña</label>
-          <input type="password" id="clave" required minlength="6" autocomplete="current-password">
-          <p id="msg-login" class="error" hidden></p>
-          <div class="acciones">
-            <button class="btn" type="submit">Entrar</button>
-            <button class="btn alt" type="button" id="crear-cuenta">Crear cuenta</button>
-          </div>
-        </form>`;
+        <a class="btn" href="#perfil">Ir a tu perfil para entrar</a>
+        <p class="nota">¿Aún no tienes cuenta? Desde <b>Tu perfil</b> puedes crearla y elegir con qué nombre te verán en el ranking.</p>`;
     }
-    // Con sesión: progreso real en vivo
     const s = estado.miScore;
     const cuerpo = s
       ? `<div class="stats">
@@ -269,7 +302,65 @@ const vistas = {
          <p>Nivel alcanzado: <b>${s.nivel ?? "Aún sin jugar"}</b>.</p>
          <p class="nota">Sesión: <b>${estado.usuario.email}</b>. El juego actualiza estos datos al terminar un nivel o una partida.</p>`
       : `<p>Cargando tu progreso...</p>`;
-    return `<h2>Mi progreso</h2>${cuerpo}
+    return `<h2>Mi progreso</h2>${cuerpo}`;
+  },
+
+  perfil: () => {
+    if (!fb) {
+      return `<h2>Tu perfil</h2>
+        <p class="nota">Aquí gestionas tu cuenta de jugador: nombre, datos y sesión. Si el ranking muestra puntajes en vivo, esta pantalla funciona al instante; si no, revisa tu conexión.</p>`;
+    }
+    if (!estado.usuario) {
+      return `<h2>Tu perfil</h2>
+        <p>Entra para ver tu progreso, elegir tu nombre de jugador y aparecer en el ranking global.</p>
+        <form id="form-login" class="card login">
+          <label for="correo">Correo</label>
+          <input type="email" id="correo" required autocomplete="email">
+          <label for="clave">Contraseña</label>
+          <input type="password" id="clave" required minlength="6" autocomplete="current-password">
+          <div id="campo-nombre" hidden>
+            <label for="nombre-jugador">¿Cómo quieres que se conozca tu cuenta?</label>
+            <input type="text" id="nombre-jugador" maxlength="18" placeholder="Ej. JoshDeLaCuadra" autocomplete="nickname">
+            <small>Así te verán los demás en el ranking y en el juego.</small>
+          </div>
+          <p id="msg-login" class="error" hidden></p>
+          <div class="acciones">
+            <button class="btn" type="submit">Entrar</button>
+            <button class="btn alt" type="button" id="modo-crear">Crear cuenta</button>
+          </div>
+        </form>`;
+    }
+    const u = estado.usuario;
+    const nombre = u.displayName || (estado.perfil && estado.perfil.nombre) || u.email.split("@")[0];
+    const creado = estado.perfil && estado.perfil.creado && estado.perfil.creado.toDate ? estado.perfil.creado.toDate() : null;
+    const s = estado.miScore;
+    const pos = estado.ranking.findIndex(j => j.uid === u.uid);
+    const puesto = pos >= 0
+      ? `Vas en el <b>puesto ${pos + 1}</b> del ranking global.`
+      : "Aún no apareces en el ranking: termina un nivel en el juego para sumar puntos.";
+    const numeros = s
+      ? `<div class="stats">
+           ${stat(s.panes ?? 0, "panes recogidos")}${stat(s.vidas ?? 0, "vidas")}${stat(s.puntos ?? 0, "puntos")}
+         </div>
+         <p>Nivel alcanzado: <b>${s.nivel ?? "Aún sin jugar"}</b>.</p>`
+      : `<p>Cargando tus números...</p>`;
+    return `<h2>Tu perfil</h2>
+      <div class="card perfil-cab">
+        ${avatar(nombre, "xl")}
+        <div>
+          <h4>${nombre}</h4>
+          <p class="sub">${u.email}</p>
+          <p class="amb">${creado ? "Jugador desde " + creado.toLocaleDateString("es-MX") + ". " : ""}${puesto}</p>
+        </div>
+      </div>
+      <form id="form-nombre" class="card login">
+        <label for="nuevo-nombre">Cambiar nombre de jugador</label>
+        <input type="text" id="nuevo-nombre" maxlength="18" value="${nombre}">
+        <p id="msg-nombre" class="error" hidden></p>
+        <button class="btn alt" type="submit">Guardar nombre</button>
+      </form>
+      <h3>Tus números</h3>
+      ${numeros}
       <button class="btn alt" id="cerrar-sesion">Cerrar sesión</button>`;
   },
 
@@ -281,14 +372,13 @@ const vistas = {
     <div class="chips">${chip("Unity 2D")}${chip("PWA sin conexión")}${chip("App Android · Kotlin + Compose")}${chip("Firebase Auth y Firestore")}</div>
     <h3>Identidad</h3>
     <div class="duo">
-      ${slot("Logo horizontal de la marca", "md")}
-      ${slot("Ícono de la app", "md")}
+      ${slot("Kamalon Games", "md banner", "img/logo_kamalon.webp")}
+      ${slot("Ícono de la app", "md sprite", "img/icono_concha.png")}
     </div>
-    <p class="nota">Espacios reservados para los logos oficiales: se muestran vacíos hasta que el arte esté listo.</p>
-    <p class="version">Versión 0.3 · Morelia, Michoacán</p>`
+    <p class="version">Versión 0.4 · Morelia, Michoacán</p>`
 };
 
-const TITULOS = { inicio: "Inicio", juego: "El juego", ranking: "Ranking", progreso: "Mi progreso", acerca: "Acerca" };
+const TITULOS = { inicio: "Inicio", juego: "El juego", ranking: "Ranking", progreso: "Mi progreso", perfil: "Tu perfil", acerca: "Acerca" };
 const rutaActual = () => location.hash.slice(1) in vistas ? location.hash.slice(1) : "inicio";
 
 function navegar() {
@@ -301,31 +391,47 @@ function navegar() {
     a.classList.toggle("activo", activa);
     if (activa) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
   });
-  document.title = "Josh y los Panes · " + TITULOS[ruta];
+  document.title = "Migajas · " + TITULOS[ruta];
   conectarEventos(ruta);
   conectarInstalar();
 }
 
-/** Conecta los eventos de los elementos dinámicos de cada vista. */
 function conectarEventos(ruta) {
-  if (ruta === "progreso") {
+  if (ruta === "perfil") {
     const form = document.getElementById("form-login");
     if (form) {
       const msg = document.getElementById("msg-login");
+      const campoNombre = document.getElementById("campo-nombre");
+      const btnEnviar = form.querySelector('button[type="submit"]');
+      const btnModo = document.getElementById("modo-crear");
+      let modo = "entrar";
       const mostrar = e => { if (e) { msg.textContent = e; msg.hidden = false; } };
+      btnModo.onclick = () => {
+        modo = modo === "entrar" ? "crear" : "entrar";
+        campoNombre.hidden = modo !== "crear";
+        btnEnviar.textContent = modo === "crear" ? "Crear cuenta" : "Entrar";
+        btnModo.textContent = modo === "crear" ? "Ya tengo cuenta" : "Crear cuenta";
+        msg.hidden = true;
+      };
       form.addEventListener("submit", async ev => {
         ev.preventDefault();
-        const e = await entrar(
-          document.getElementById("correo").value.trim(),
-          document.getElementById("clave").value);
-        mostrar(e);
+        const correo = document.getElementById("correo").value.trim();
+        const clave = document.getElementById("clave").value;
+        if (modo === "crear") {
+          mostrar(await crearCuenta(correo, clave, document.getElementById("nombre-jugador").value));
+        } else {
+          mostrar(await entrar(correo, clave));
+        }
       });
-      document.getElementById("crear-cuenta").onclick = async () => {
-        const e = await crearCuenta(
-          document.getElementById("correo").value.trim(),
-          document.getElementById("clave").value);
-        mostrar(e);
-      };
+    }
+    const formNombre = document.getElementById("form-nombre");
+    if (formNombre) {
+      formNombre.addEventListener("submit", async ev => {
+        ev.preventDefault();
+        const msg = document.getElementById("msg-nombre");
+        const e = await cambiarNombre(document.getElementById("nuevo-nombre").value);
+        if (e) { msg.textContent = e; msg.hidden = false; } else navegar();
+      });
     }
     const salirBtn = document.getElementById("cerrar-sesion");
     if (salirBtn) salirBtn.onclick = salir;
@@ -333,7 +439,6 @@ function conectarEventos(ruta) {
 }
 window.addEventListener("hashchange", navegar);
 
-// ===== Instalación (beforeinstallprompt) =====
 let promptInstalar = null;
 window.addEventListener("beforeinstallprompt", e => { e.preventDefault(); promptInstalar = e; conectarInstalar(); });
 function conectarInstalar() {
@@ -343,7 +448,6 @@ function conectarInstalar() {
   b.onclick = async () => { promptInstalar.prompt(); await promptInstalar.userChoice; promptInstalar = null; b.hidden = true; };
 }
 
-// ===== Aviso sin conexión y registro del Service Worker =====
 const aviso = () => (document.getElementById("net").hidden = navigator.onLine);
 window.addEventListener("online", aviso); window.addEventListener("offline", aviso);
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("service-worker.js");
