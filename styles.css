@@ -113,3 +113,16 @@ main{max-width:52rem;margin:0 auto;padding:1.6rem 1.2rem}
   .row .bar{grid-column:2/5}
   .perfil-cab{flex-direction:column;text-align:center}
 }
+
+/* ---- Tus partidas (perfil, v0.5) ---- */
+.lista-partidas{display:flex;flex-direction:column;gap:.45rem}
+.partida{display:flex;align-items:center;gap:.8rem;background:#fff;border:1px solid var(--borde);border-radius:.7rem;padding:.6rem .9rem;font-size:.92rem}
+.partida .ptos{min-width:5.2rem;color:var(--choco)}
+.partida .ptos b{font-size:1.05rem;color:var(--corteza)}
+.partida .panes{color:var(--corteza);opacity:.85}
+.partida .niv{flex:1;text-align:right;font-size:.8rem;color:var(--corteza);opacity:.8;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.partida .fec{font-size:.78rem;color:var(--corteza);opacity:.65}
+@media(max-width:34rem){
+  .partida{flex-wrap:wrap;gap:.3rem .8rem;font-size:.85rem}
+  .partida .niv{flex-basis:100%;text-align:left}
+}

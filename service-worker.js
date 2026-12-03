@@ -1,4 +1,4 @@
-const CACHE = "josh-panes-v8";
+const CACHE = "josh-panes-v9";
 const SHELL = ["./", "index.html", "styles.css", "app.js", "manifest.json", "offline.html",
   "icons/icon-192.png", "icons/icon-512.png", "icons/icon-maskable-512.png",
   "img/logo_migajas.webp", "img/nivel1_industrial.webp", "img/nivel2_catedral.webp",

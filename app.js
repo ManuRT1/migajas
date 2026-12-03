@@ -17,7 +17,8 @@ const estado = {
   fuente: "ejemplo",
   usuario: null,
   miScore: null,
-  perfil: null
+  perfil: null,
+  partidas: []   // historial de partidas (jugadores/{uid}/partidas)
 };
 
 const MUNDOS = [
@@ -63,6 +64,7 @@ async function conectarFirebase() {
       estado.usuario = u;
       cargarMiScore();
       escucharPerfil();
+      escucharPartidas();
       navegar();
     });
     observarRanking();
@@ -115,6 +117,22 @@ function escucharPerfil() {
     estado.perfil = s.exists() ? s.data() : null;
     if (["perfil", "ranking"].includes(rutaActual())) navegar();
   }, err => console.warn("Perfil:", err.message));
+}
+
+// Historial de partidas del jugador (ultimas 10). Cada entrada la escribe
+// el juego de Unity (FirebaseGuardado v2) al terminar un nivel o perder.
+function escucharPartidas() {
+  if (!fb || !estado.usuario) { estado.partidas = []; return; }
+  const { fsMod, db } = fb;
+  const q = fsMod.query(
+    fsMod.collection(db, "jugadores", estado.usuario.uid, "partidas"),
+    fsMod.orderBy("fecha", "desc"),
+    fsMod.limit(10)
+  );
+  fsMod.onSnapshot(q, snap => {
+    estado.partidas = snap.docs.map(d => d.data());
+    if (["perfil", "progreso"].includes(rutaActual())) navegar();
+  }, err => console.warn("Partidas:", err.message));
 }
 
 const ERRORES_AUTH = {
@@ -342,8 +360,23 @@ const vistas = {
       ? `<div class="stats">
            ${stat(s.panes ?? 0, "panes recogidos")}${stat(s.vidas ?? 0, "vidas")}${stat(s.puntos ?? 0, "puntos")}
          </div>
-         <p>Nivel alcanzado: <b>${s.nivel ?? "Aún sin jugar"}</b>.</p>`
+         <p>Tu mejor partida suma <b>${s.puntos ?? 0} puntos</b>, con <b>${s.panes ?? 0} panes</b> recogidos, y llegaste hasta <b>${s.nivel ?? "el inicio"}</b>.</p>`
       : `<p>Cargando tus números...</p>`;
+    const partidas = estado.partidas.length
+      ? `<div class="lista-partidas">
+           ${estado.partidas.map(p => {
+             const f = p.fecha && p.fecha.toDate ? p.fecha.toDate() : null;
+             const cuando = f ? f.toLocaleDateString("es-MX", { day: "numeric", month: "short" }) : "";
+             return `<div class="partida">
+               <span class="ptos"><b>${p.puntos ?? 0}</b> pts</span>
+               <span class="panes">${p.panes ?? 0} panes</span>
+               <span class="niv">${p.nivel ?? ""}</span>
+               <span class="fec">${cuando}</span>
+             </div>`;
+           }).join("")}
+         </div>
+         <p class="nota">Se muestran tus últimas 10 partidas: cada nivel terminado (o perdido) queda registrado.</p>`
+      : `<p class="nota">Aún no hay partidas registradas. Juega en Unity con tu sesión iniciada: al terminar un nivel o perder, la partida aparecerá aquí.</p>`;
     return `<h2>Tu perfil</h2>
       <div class="card perfil-cab">
         ${avatar(nombre, "xl")}
@@ -361,6 +394,8 @@ const vistas = {
       </form>
       <h3>Tus números</h3>
       ${numeros}
+      <h3>Tus partidas</h3>
+      ${partidas}
       <button class="btn alt" id="cerrar-sesion">Cerrar sesión</button>`;
   },
 
@@ -375,7 +410,7 @@ const vistas = {
       ${slot("Kamalon Games", "md banner", "img/logo_kamalon.webp")}
       ${slot("Ícono de la app", "md sprite", "img/icono_concha.png")}
     </div>
-    <p class="version">Versión 0.4 · Morelia, Michoacán</p>`
+    <p class="version">Versión 0.5 · Morelia, Michoacán</p>`
 };
 
 const TITULOS = { inicio: "Inicio", juego: "El juego", ranking: "Ranking", progreso: "Mi progreso", perfil: "Tu perfil", acerca: "Acerca" };
