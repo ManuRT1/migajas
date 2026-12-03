@@ -1,3 +1,22 @@
+// ============================================================================
+//  Migajas - Josh y los Panes · PWA companera · app.js v0.8
+//
+//  NOVEDADES v0.8 (revision de diseño con feedback de jugadores):
+//   - Inicio: escena animada (cielo con nubes en movimiento, sol, silueta de
+//     la catedral de Morelia y el sprite real de Josh). Se quito el boton
+//     "¡Quiero jugar!" (sobra: la pestana "El juego" ya esta en el menu) y
+//     la tira de etiquetas se movio a "El juego".
+//   - El juego: se quitaron las preguntas frecuentes (viven solo en "Acerca",
+//     reescritas para que se entiendan a la primera), se agrego el bloque de
+//     video (si pones video/gameplay.mp4 se reproduce solo) y el Jefe Enojon
+//     ahora muestra su NIVEL DE PELIGRO (95/100).
+//   - Ranking: podio nuevo con pedestales a distintas alturas, corona para el
+//     primer lugar y filas con barra animada. Se quito la leyenda de abajo.
+//   - Progreso y perfil: numeros con icono (pan, vida, estrella, banderín).
+//   - Service worker v12: misma estrategia red-primero, version subida para
+//     que la copia sin conexión se refresque sola.
+// ============================================================================
+
 const FIREBASE_CONFIG = {
   apiKey: "AIzaSyCj9EFD35QoowMRU4qd9MPNnaew9LXS6Xw",
   authDomain: "migajas-99d8b.firebaseapp.com",
@@ -30,10 +49,15 @@ const MUNDOS = [
     amb: "Ambientada en el Centro Histórico de Morelia, Michoacán." }
 ];
 
-const ENEMIGOS = [
-  { nombre: "Perro del rumbo", rol: "Enemigo terrestre", peligro: 60, img: "img/enemigo_perro.png",
+// v0.8: el Jefe Enojon ahora trae "peligro" (nivel de peligro 95/100)
+const ELENCO = [
+  { nombre: "Josh", rol: "El héroe panadero", img: "img/josh.png", chips: ["3 vidas", "Salto con coyote time"],
+    desc: "Famoso en su cuadra por llegar tarde a todos lados y por su amor infinito al pan dulce. Una mañana la alacena amaneció vacía y no lo pensó dos veces: mochila al hombro y a llenarla de panes entre fábricas, puentes y azoteas." },
+  { nombre: "Jefe Enojón", rol: "El jefe final", img: "img/jefe_perro.png", peligro: 95, chips: ["5 vidas", "Se acelera con cada golpe"],
+    desc: "El perro guardián del último pan de Morelia. Cada pisotón que le das lo hace más rápido y más furioso, y su arena al final del Centro Histórico es la única puerta hacia la victoria. Nadie lo ha visto descansar: ni de noche suelta el hueso… ni el pan." },
+  { nombre: "Perro del rumbo", rol: "Enemigo terrestre", img: "img/enemigo_perro.png", peligro: 60,
     desc: "Patrulla los patios industriales. En cuanto te ve cruzar su territorio, corre tras ti y no se detiene fácilmente. Si te alcanza, te quita panes y vida." },
-  { nombre: "Cuervo ladrón", rol: "Enemigo aéreo", peligro: 45, img: "img/enemigo_cuervo.png",
+  { nombre: "Cuervo ladrón", rol: "Enemigo aéreo", img: "img/enemigo_cuervo.png", peligro: 45,
     desc: "Vuela bajo entre los arcos del Centro y te arrebata un pan cuando menos lo esperas. Suerte esquivarlo: llega desde arriba y en silencio." }
 ];
 
@@ -45,25 +69,20 @@ const COMO_JUGAR = [
   "Llega a la meta para pasar al siguiente nivel y sumar tus puntos al ranking."
 ];
 
-// NUEVO v0.7: elenco completo de personajes (antes solo enemigos)
-const ELENCO = [
-  { nombre: "Josh", rol: "El héroe panadero", img: "img/josh.png", chips: ["3 vidas", "Salto con coyote time"],
-    desc: "Famoso en su cuadra por llegar tarde a todos lados y por su amor infinito al pan dulce. Una mañana la alacena amaneció vacía y no lo pensó dos veces: mochila al hombro y a llenarla de panes entre fábricas, puentes y azoteas." },
-  { nombre: "Jefe Enojón", rol: "El jefe final", img: "img/jefe_perro.png", chips: ["5 vidas", "Se acelera con cada golpe"],
-    desc: "El perro guardián del último pan de Morelia. Cada pisotón que le das lo hace más rápido y más furioso, y su arena al final del Centro Histórico es la única puerta hacia la victoria." },
-  { nombre: "Perro del rumbo", rol: "Enemigo terrestre", img: "img/enemigo_perro.png", peligro: 60,
-    desc: "Patrulla los patios industriales. En cuanto te ve cruzar su territorio, corre tras ti y no se detiene fácilmente. Si te alcanza, te quita panes y vida." },
-  { nombre: "Cuervo ladrón", rol: "Enemigo aéreo", img: "img/enemigo_cuervo.png", peligro: 45,
-    desc: "Vuela bajo entre los arcos del Centro y te arrebata un pan cuando menos lo esperas. Suerte esquivarlo: llega desde arriba y en silencio." }
-];
-
-// NUEVO v0.7: preguntas frecuentes
+// v0.8: preguntas reescritas, una sola idea por respuesta, sin rodeos
 const PREGUNTAS = [
-  { p: "¿Es gratis?", r: "Sí. Migajas es gratuito y esta PWA también: sin compras y sin anuncios." },
-  { p: "¿Funciona sin internet?", r: "Sí. La PWA guarda una copia en tu celular o computadora, así que puedes abrirla sin conexión y leer todo sobre el juego. Lo que sí necesita internet es traer el ranking y tu progreso en vivo; en cuanto vuelve la red, se actualiza sola." },
-  { p: "¿Cómo la instalo en mi celular?", r: "En Android (Chrome): menú de los tres puntos → “Instalar aplicación” o “Añadir a pantalla de inicio”. En iPhone (Safari): botón Compartir → “Agregar a inicio”. Cuando tu navegador lo permite, aquí también aparece un botón “Instalar app”." },
-  { p: "¿Dónde se guardan mis puntajes?", r: "En Firebase, con la misma cuenta que usas en el juego de Unity y en la app de Android. Por eso tu mejor partida y tus últimas 10 partidas aparecen aquí sin que hagas nada." },
-  { p: "¿Quién es el jefe final?", r: "El Jefe Enojón: el perro guardián del último pan. Tiene 5 vidas, se enoja y acelera con cada pisotón que le das. Al vencerlo, la meta del Centro de Morelia por fin se abre." }
+  { p: "¿Migajas cuesta algo?",
+    r: "No. El juego y esta PWA son gratis: sin anuncios, sin compras y sin registros obligatorios." },
+  { p: "¿Puedo abrir la PWA sin internet?",
+    r: "Sí. La primera vez que la abres, tu navegador guarda una copia; desde ahí funciona sin conexión. Cuando vuelve internet, el ranking y tu progreso se actualizan solos." },
+  { p: "¿Cómo la instalo en mi celular?",
+    r: "Android (Chrome): menú de tres puntos → “Instalar aplicación”. iPhone (Safari): botón Compartir → “Agregar a pantalla de inicio”. Si tu navegador lo permite, también verás el botón “Instalar app” en el inicio." },
+  { p: "¿Cómo aparecen mis puntos en el ranking?",
+    r: "Cada pan vale 10 puntos. Juega con tu sesión iniciada y, al terminar un nivel, tu mejor partida se registra sola: así aparece tu nombre en el ranking." },
+  { p: "¿Necesito una cuenta?",
+    r: "Para jugar, no. La cuenta solo sirve para guardar tu puntaje, ver tu progreso aquí y aparecer en el ranking con el nombre que tú elijas." },
+  { p: "¿Quién es el Jefe Enojón?",
+    r: "El perro guardián del último pan de Morelia. Tiene 5 vidas y con cada pisotón se vuelve más rápido. Véncelo al final del Centro Histórico y el pan es tuyo." }
 ];
 
 let fb = null;
@@ -229,7 +248,16 @@ function textoCompartir() {
 
 const ICONO_LOGO = `<svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="2"/><circle cx="9" cy="10" r="1.8"/><path d="M4.5 18l4.8-4.8 3.4 3.4 3.1-3.1 3.7 3.7"/></svg>`;
 
-// NUEVO v0.7: cinta de papel picado para el hero
+// v0.8: iconos para los numeros (progreso y perfil)
+const ICONO = {
+  pan: `<svg viewBox="0 0 24 24" width="19" height="19" fill="currentColor" aria-hidden="true"><path d="M4 11.2 C4 7.6 7.6 5.4 12 5.4 C16.4 5.4 20 7.6 20 11.2 C20 13.4 18.4 14.6 16.6 14.6 L7.4 14.6 C5.6 14.6 4 13.4 4 11.2 Z"/><path d="M8.6 8.2 V11.4 M12 7.6 V11.4 M15.4 8.2 V11.4" stroke="#FFF3E0" stroke-width="1.3" fill="none" stroke-linecap="round"/></svg>`,
+  vida: `<svg viewBox="0 0 24 24" width="19" height="19" fill="currentColor" aria-hidden="true"><path d="M12 20.2 C5.2 14.6 3.2 10.8 3.2 8 C3.2 5.4 5.2 3.6 7.6 3.6 C9.5 3.6 11.1 4.8 12 6.5 C12.9 4.8 14.5 3.6 16.4 3.6 C18.8 3.6 20.8 5.4 20.8 8 C20.8 10.8 18.8 14.6 12 20.2 Z"/></svg>`,
+  puntos: `<svg viewBox="0 0 24 24" width="19" height="19" fill="currentColor" aria-hidden="true"><path d="M12 2.8 L14.8 8.6 L21.2 9.5 L16.5 13.9 L17.7 20.3 L12 17.2 L6.3 20.3 L7.5 13.9 L2.8 9.5 L9.2 8.6 Z"/></svg>`,
+  partida: `<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 21 V3.6 M6 4.2 H17.6 L14.2 8.4 L17.6 12.6 H6"/></svg>`,
+  medalla: `<svg viewBox="0 0 24 24" width="19" height="19" fill="currentColor" aria-hidden="true"><circle cx="12" cy="8.6" r="5.4"/><path d="M9.4 13.2 L7.6 20.6 L12 18.1 L16.4 20.6 L14.6 13.2 Z"/></svg>`
+};
+
+// cinta de papel picado para el hero
 const PAPEL_PICADO = `
 <svg class="papel" viewBox="0 0 280 16" preserveAspectRatio="none" aria-hidden="true">
   <defs>
@@ -243,6 +271,27 @@ const PAPEL_PICADO = `
   <rect width="280" height="16" fill="url(#picado)"/>
 </svg>`;
 
+// v0.8: nube y corona para la escena del inicio y el podio
+const NUBE_SVG = `<svg viewBox="0 0 120 52" aria-hidden="true"><g fill="#ffffff"><ellipse cx="30" cy="36" rx="24" ry="13"/><ellipse cx="60" cy="24" rx="23" ry="16"/><ellipse cx="90" cy="34" rx="24" ry="13"/></g></svg>`;
+const CORONA = `<svg class="corona" viewBox="0 0 24 17" aria-hidden="true"><path d="M2.5 15 L4.8 3.6 L9.2 9 L12 1.8 L14.8 9 L19.2 3.6 L21.5 15 Z" fill="#E0A33A" stroke="#8B5A2B" stroke-width="1.2" stroke-linejoin="round"/></svg>`;
+
+// v0.8: silueta de la catedral de Morelia para el fondo del inicio
+const SILUETA_MORELIA = `
+<svg class="silueta" viewBox="0 0 1200 240" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+  <g fill="currentColor">
+    <rect x="238" y="88" width="84" height="152"/>
+    <rect x="250" y="58" width="60" height="34"/>
+    <path d="M238 90 L280 30 L322 90 Z"/>
+    <rect x="878" y="88" width="84" height="152"/>
+    <rect x="890" y="58" width="60" height="34"/>
+    <path d="M878 90 L920 30 L962 90 Z"/>
+    <rect x="322" y="150" width="556" height="90"/>
+    <path d="M468 152 L600 106 L732 152 Z"/>
+    <rect x="588" y="92" width="24" height="18"/>
+    <rect x="0" y="234" width="1200" height="6"/>
+  </g>
+</svg>`;
+
 const slot = (etiqueta, extra = "", src = "") => src
   ? `<figure class="slot con-img ${extra}">
        <img src="${src}" alt="${etiqueta}" ${extra.startsWith("xl") ? "" : 'loading="lazy"'}>
@@ -251,7 +300,8 @@ const slot = (etiqueta, extra = "", src = "") => src
        ${ICONO_LOGO}<b>${etiqueta}</b><small>Logo por definir</small>
      </figure>`;
 
-const stat = (valor, etiqueta) => `<div class="stat"><b>${valor}</b>${etiqueta}</div>`;
+// v0.8: los numeros llevan icono
+const stat = (valor, etiqueta, icono = "") => `<div class="stat">${icono ? `<span class="stat-ico">${icono}</span>` : ""}<b>${valor}</b>${etiqueta}</div>`;
 const chip = t => `<span class="chip">${t}</span>`;
 
 const COLORES_AVATAR = ["#8B5A2B", "#E0A33A", "#A37B52", "#C0492B", "#4E2F1A"];
@@ -272,20 +322,33 @@ const nombreJugadorActual = () =>
 const filaRanking = (j, i, max) => {
   const soyYo = estado.usuario && (j.uid === estado.usuario.uid || j.nombre === nombreJugadorActual());
   const fecha = j.fecha ? new Date(j.fecha).toLocaleDateString("es-MX") : "";
-  const meta = [j.nivel && j.nivel !== "Aún sin jugar" ? j.nivel : "", fecha].filter(Boolean).join(" · ");
+  const meta = [
+    j.nivel && j.nivel !== "Aún sin jugar" ? j.nivel : "",
+    fecha,
+    (j.panes !== null && j.panes !== undefined) ? j.panes + " panes" : ""
+  ].filter(Boolean).join(" · ");
   return `<div class="row${soyYo ? " yo" : ""}">
     <b class="pos">${i + 1}</b>
     ${avatar(j.nombre)}
     <span class="r-nombre">${j.nombre}${soyYo ? ' <em class="tu">tú</em>' : ""}</span>
     <span class="r-meta">${meta}</span>
-    <b class="r-pts">${j.puntos}</b>
+    <b class="r-pts">${j.puntos}<small> pts</small></b>
     <div class="bar" style="width:${(j.puntos / max) * 100}%"></div>
   </div>`;
 };
-const podio = (j, pos) =>
-  `<div class="podio p${pos}"><b class="medalla">${pos}</b>${avatar(j.nombre, "grande")}<span>${j.nombre}</span><b>${j.puntos} pts</b></div>`;
 
-// NUEVO v0.7: tarjeta de personaje (elenco completo)
+// v0.8: podio con pedestales a distinta altura y corona para el 1er lugar
+const podio = (j, pos) =>
+  `<div class="podio p${pos}">
+     ${pos === 1 ? CORONA : ""}
+     <b class="medalla">${pos}</b>
+     ${avatar(j.nombre, "grande")}
+     <span class="p-nombre">${j.nombre}</span>
+     <b class="p-pts">${j.puntos} pts</b>
+     <div class="base"></div>
+   </div>`;
+
+// tarjeta de personaje; el peligro alto (jefe) se pinta en rojo ladrillo
 const fichaPersona = e => `
   <article class="card ficha">
     ${slot(e.nombre, "md sprite", e.img)}
@@ -294,16 +357,42 @@ const fichaPersona = e => `
       <p class="sub">${e.rol}</p>
       <p>${e.desc}</p>
       ${e.chips ? `<div class="chips">${e.chips.map(chip).join("")}</div>` : ""}
-      ${e.peligro ? `<div class="peligro">
-          <span>Peligro ${e.peligro}/100</span>
+      ${e.peligro ? `<div class="peligro${e.peligro >= 90 ? " extremo" : ""}">
+          <span>Peligro: ${e.peligro} de 100</span>
           <div class="bar-peligro" style="width:${e.peligro}%"></div>
         </div>` : ""}
     </div>
   </article>`;
 
 const seccionFAQ = () => `
-  <h3>Preguntas rápidas</h3>
+  <h3>Preguntas frecuentes</h3>
   ${PREGUNTAS.map(q => `<details class="faq"><summary>${q.p}</summary><p>${q.r}</p></details>`).join("")}`;
+
+// v0.8: bloque de video. Si existe video/gameplay.mp4 se reproduce solo;
+// mientras no, se muestra una imagen del juego (no rompe nada).
+const bloqueVideo = () => `
+  <h3>El juego en movimiento</h3>
+  <figure class="video-caja" id="video-caja">
+    <img class="video-fallback" src="img/nivel2_catedral.webp" alt="Escena del Centro de Morelia en Migajas">
+    <video muted loop playsinline autoplay preload="metadata" poster="img/nivel2_catedral.webp">
+      <source src="video/gameplay.mp4" type="video/mp4">
+    </video>
+    <figcaption>Así se ve Migajas. (Tráiler completo muy pronto.)</figcaption>
+  </figure>`;
+
+// v0.8: detecta si hay video y cambia de imagen a video sin romper nada
+function montarVideo() {
+  const caja = document.getElementById("video-caja");
+  if (!caja || caja.dataset.listo) return;
+  caja.dataset.listo = "1";
+  const video = caja.querySelector("video");
+  const fuente = caja.querySelector("source");
+  const fallo = () => caja.classList.remove("con-video");
+  if (fuente) fuente.addEventListener("error", fallo);
+  video.addEventListener("error", fallo);
+  video.addEventListener("canplay", () => caja.classList.add("con-video"));
+  video.load();
+}
 
 // NUEVO v0.7: grafica de "mi progreso" con las ultimas partidas
 function dibujarGrafica(id) {
@@ -390,7 +479,7 @@ function dibujarGrafica(id) {
 
 const bloqueGrafica = () => {
   if (!estado.partidas.length) {
-    return `<p class="nota">Cuando juegues con tu sesión iniciada, aquí verás la curva de tus últimas partidas: cada barra de puntos cuenta una historia.</p>`;
+    return `<p class="nota">Cuando juegues con tu sesión iniciada, aquí verás la curva de tus últimas partidas: cada punto es una partida.</p>`;
   }
   return `<canvas id="grafica-progreso" class="grafica" role="img"
     aria-label="Gráfica de puntos de tus últimas ${estado.partidas.length} partidas"></canvas>
@@ -398,25 +487,36 @@ const bloqueGrafica = () => {
 };
 
 const vistas = {
+  // v0.8: inicio = escena animada (nubes, sol, catedral, Josh) y solo dos botones
   inicio: () => `
-    <section class="hero">
+    <section class="hero escena">
+      <div class="cielo" aria-hidden="true">
+        <div class="sol"></div>
+        <div class="nube n1">${NUBE_SVG}</div>
+        <div class="nube n2">${NUBE_SVG}</div>
+        <div class="nube n3">${NUBE_SVG}</div>
+        ${SILUETA_MORELIA}
+        <img class="josh-hero" src="img/josh.png" alt="Josh, el héroe panadero">
+      </div>
       ${PAPEL_PICADO}
       ${slot("Logo de Migajas", "xl", "img/logo_migajas.webp")}
       <h1>Migajas</h1>
       <p class="lema">“Un día sin pan es un día perdido.”</p>
       <p class="intro">Juego de plataformas 2D inspirado en Morelia, Michoacán. Acompaña a Josh por la Ciudad Industrial y el Centro Histórico recogiendo panes mientras esquiva perros y cuervos… y cuídate del Jefe Enojón.</p>
       <div class="acciones">
-        <a class="btn grande" href="#juego">¡Quiero jugar!</a>
-        <a class="btn alt" href="#ranking">Ver ranking</a>
+        <a class="btn grande" href="#ranking">Ver ranking</a>
         <button class="btn alt" id="instalar" hidden>Instalar app</button>
       </div>
-      <div class="chips centro">${chip("Gratis")}${chip("Funciona sin conexión")}${chip("Hecho en Morelia")}${chip("2 mundos · 1 jefe")}</div>
     </section>`,
 
+  // v0.8: datos rapidos aqui (antes en el inicio), video, sin preguntas frecuentes
   juego: () => `
     <h2>El juego</h2>
     <p class="intro">Josh es famoso en su cuadra por dos cosas: llegar tarde a todos lados y su amor infinito al pan dulce. Una mañana la alacena amaneció vacía: la panadería de la esquina cerró por remodelación y el reparto no llega hasta la tarde. Josh no lo pensó dos veces: tomó su mochila y salió a llenarla de panes.</p>
     <p class="intro">El camino pasa por la Ciudad Industrial, donde los patios de las fábricas esconden conchas y cuernos entre cajas y tuberías, custodiados por perros con mal genio. Después cruza al Centro Histórico de Morelia, donde los cuervos aprendieron a robar panes de las manos distraídas. Y en algún punto de la ciudad espera algo más grande: el jefe que guarda el último pan.</p>
+    <div class="chips centro">${chip("Gratis")}${chip("Funciona sin conexión")}${chip("Hecho en Morelia")}${chip("2 mundos · 1 jefe")}</div>
+
+    ${bloqueVideo()}
 
     <h3>Mundos</h3>
     ${MUNDOS.map(m => `
@@ -433,22 +533,17 @@ const vistas = {
     ${ELENCO.map(fichaPersona).join("")}
 
     <h3>Cómo se juega</h3>
-    <ol class="pasos">${COMO_JUGAR.map(p => `<li>${p}</li>`).join("")}</ol>
+    <ol class="pasos">${COMO_JUGAR.map(p => `<li>${p}</li>`).join("")}</ol>`,
 
-    ${seccionFAQ()}`,
-
+  // v0.8: podio con pedestales + filas animadas, sin leyenda abajo
   ranking: () => {
     const max = Math.max(...estado.ranking.map(j => j.puntos), 1);
     const top = estado.ranking.slice(0, 3);
-    const podios = top.length === 3
-      ? `<div class="podios">${podio(top[1], 2)}${podio(top[0], 1)}${podio(top[2], 3)}</div>` : "";
     const hayPodio = top.length === 3;
+    const podios = hayPodio ? `<div class="podios">${podio(top[1], 2)}${podio(top[0], 1)}${podio(top[2], 3)}</div>` : "";
     const resto = (hayPodio ? estado.ranking.slice(3) : estado.ranking)
-    .map((j, i) => filaRanking(j, i + (hayPodio ? 3 : 0), max)).join("");
-    const origen = estado.fuente === "firebase"
-      ? `<p class="nota">Estás viendo los puntajes reales de la base de datos, en vivo.</p>`
-      : `<p class="nota">Datos de ejemplo. Con la configuración de Firebase (ver guía), aquí aparecen los puntajes reales y en vivo de todos los jugadores.</p>`;
-    return `<h2>Ranking de panaderos</h2>${podios}${resto}${origen}`;
+      .map((j, i) => filaRanking(j, i + (hayPodio ? 3 : 0), max)).join("");
+    return `<h2>Ranking de panaderos</h2>${podios}${resto}`;
   },
 
   progreso: () => {
@@ -456,7 +551,7 @@ const vistas = {
       const p = estado.progreso;
       return `<h2>Mi progreso</h2>
         <div class="stats">
-          ${stat(p.panes, "panes recogidos")}${stat(p.vidas, "vidas")}${stat(p.puntos, "puntos")}
+          ${stat(p.panes, "panes recogidos", ICONO.pan)}${stat(p.vidas, "vidas", ICONO.vida)}${stat(p.puntos, "puntos", ICONO.puntos)}
         </div>
         <p>Nivel actual: <b>${p.nivel}</b>.</p>
         <p class="nota">Datos de ejemplo. Pega la configuración de tu proyecto Firebase al inicio de <b>app.js</b> (ver guía) para activar el login y tu progreso real.</p>`;
@@ -470,7 +565,7 @@ const vistas = {
     const s = estado.miScore;
     const cuerpo = s
       ? `<div class="stats">
-           ${stat(s.panes ?? 0, "panes recogidos")}${stat(s.vidas ?? 0, "vidas")}${stat(s.puntos ?? 0, "puntos")}
+           ${stat(s.panes ?? 0, "panes recogidos", ICONO.pan)}${stat(s.vidas ?? 0, "vidas", ICONO.vida)}${stat(s.puntos ?? 0, "puntos", ICONO.puntos)}
          </div>
          <p>Nivel alcanzado: <b>${s.nivel ?? "Aún sin jugar"}</b>.</p>
          <h3>Tu curva de partidas</h3>
@@ -519,7 +614,7 @@ const vistas = {
       : 0;
     const numeros = s
       ? `<div class="stats">
-           ${stat(s.puntos ?? 0, "mejor puntaje")}${stat(s.panes ?? 0, "panes recogidos")}${stat(partidasJugadas, "partidas registradas")}${stat(pos >= 0 ? "#" + (pos + 1) : "—", "puesto en el ranking")}
+           ${stat(s.puntos ?? 0, "mejor puntaje", ICONO.puntos)}${stat(s.panes ?? 0, "panes recogidos", ICONO.pan)}${stat(partidasJugadas, "partidas registradas", ICONO.partida)}${stat(pos >= 0 ? "#" + (pos + 1) : "—", "puesto en el ranking", ICONO.medalla)}
          </div>
          <h3>Tu curva de partidas</h3>
          ${bloqueGrafica()}
@@ -577,7 +672,7 @@ const vistas = {
       ${slot("Ícono de la app", "md sprite", "img/icono_concha.png")}
     </div>
     ${seccionFAQ()}
-    <p class="version">Versión 0.7 · Hecho con cariño en Morelia, Michoacán</p>`
+    <p class="version">Versión 0.8 · Hecho con cariño en Morelia, Michoacán</p>`
 };
 
 const TITULOS = { inicio: "Inicio", juego: "El juego", ranking: "Ranking", progreso: "Mi progreso", perfil: "Tu perfil", acerca: "Acerca" };
@@ -596,7 +691,8 @@ function navegar() {
   document.title = "Migajas · " + TITULOS[ruta];
   conectarEventos(ruta);
   conectarInstalar();
-  // NUEVO v0.7: pintar la grafica de progreso si esta pantalla la trae
+  if (ruta === "juego") montarVideo();
+  // pintar la grafica de progreso si esta pantalla la trae
   if (["perfil", "progreso"].includes(ruta)) dibujarGrafica("grafica-progreso");
 }
 
@@ -669,7 +765,7 @@ function conectarEventos(ruta) {
 }
 window.addEventListener("hashchange", navegar);
 
-// v0.7: redibujar la grafica si la ventana cambia de tamano
+// redibujar la grafica si la ventana cambia de tamano
 let retrasoGrafica = null;
 window.addEventListener("resize", () => {
   if (!["perfil", "progreso"].includes(rutaActual())) return;

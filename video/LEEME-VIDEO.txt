@@ -1,0 +1,25 @@
+COMO AGREGAR EL TRAILER / GAMEPLAY A LA PWA (2 minutos)
+========================================================
+
+1. Graba un clip corto del juego (10 a 20 segundos se ve mejor):
+   - Windows: tecla Win + G (Xbox Game Bar) o OBS.
+   - Unity: tambien sirve Win + G mientras juegas en el editor.
+
+2. Guarda el archivo EXACTAMENTE con este nombre y carpeta:
+
+      video/gameplay.mp4      (junto a index.html)
+
+   Recomendaciones para que la PWA siga rapida:
+   - Formato MP4 (H.264). Resolucion 1280x720 es suficiente.
+   - Duracion 10-20 segundos. Peso ideal: menos de 5 MB.
+   - Sin audio necesario: la PWA lo reproduce silenciado (asi el
+     navegador permite la reproduccion automatica).
+
+3. Sube la carpeta video/ a tu hosting junto con el resto de los archivos.
+
+NO HAY QUE TOCAR NINGUN CODIGO: si el archivo existe, la pestana
+"El juego" lo reproduce solo, en bucle y silenciado. Si no existe,
+se muestra una imagen del juego y nada se rompe.
+
+Tip: tambien funciona con gameplays de los dos niveles pegados uno
+tras otro en un solo clip.
