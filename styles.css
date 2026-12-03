@@ -126,3 +126,24 @@ main{max-width:52rem;margin:0 auto;padding:1.6rem 1.2rem}
   .partida{flex-wrap:wrap;gap:.3rem .8rem;font-size:.85rem}
   .partida .niv{flex-basis:100%;text-align:left}
 }
+
+/* v0.6: boton-enlace (olvide mi contrasena) y mensaje de exito */
+.enlace{background:none;border:none;padding:.15rem .4rem;cursor:pointer;
+  color:#a37b52;font-weight:600;font-size:.92rem;text-decoration:underline;
+  font-family:inherit}
+.enlace:hover{color:#8b5a2b}
+.ok{color:#2e7d32;font-weight:600;font-size:.92rem}
+
+/* === v0.7: "PWA con alma" === */
+.hero{border:2px solid var(--borde);background:linear-gradient(180deg,#FFEFDA 0%,var(--blanco) 82%);border-radius:1.4rem;padding:1.4rem 1rem 1.2rem;box-shadow:0 6px 18px rgba(78,47,26,.10)}
+.papel{display:block;width:100%;max-width:30rem;height:16px;margin:0 auto .7rem}
+.btn.grande{font-size:1.12rem;padding:.9rem 1.6rem;background:var(--horneado);color:var(--choco);box-shadow:0 4px 0 var(--sombra)}
+.btn.grande:hover{transform:translateY(-2px)}
+.btn.grande:active{transform:translateY(2px);box-shadow:0 1px 0 var(--sombra)}
+.grafica{width:100%;height:190px;display:block;border:2px solid var(--borde);border-radius:.9rem;background:var(--pergamino);margin:.6rem 0}
+.faq{border:2px solid var(--borde);border-radius:.9rem;background:var(--blanco);padding:.7rem 1rem;margin:.55rem 0}
+.faq summary{font-weight:700;cursor:pointer;color:var(--corteza);font-size:1rem}
+.faq summary::marker{color:var(--horneado)}
+.faq[open]{border-color:var(--horneado);background:#fffdf8}
+.faq p{margin:.55rem 0 .15rem;font-size:.97rem}
+.ficha-info .chips{margin:.5rem 0 0}

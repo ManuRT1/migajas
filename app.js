@@ -45,6 +45,27 @@ const COMO_JUGAR = [
   "Llega a la meta para pasar al siguiente nivel y sumar tus puntos al ranking."
 ];
 
+// NUEVO v0.7: elenco completo de personajes (antes solo enemigos)
+const ELENCO = [
+  { nombre: "Josh", rol: "El héroe panadero", img: "img/josh.png", chips: ["3 vidas", "Salto con coyote time"],
+    desc: "Famoso en su cuadra por llegar tarde a todos lados y por su amor infinito al pan dulce. Una mañana la alacena amaneció vacía y no lo pensó dos veces: mochila al hombro y a llenarla de panes entre fábricas, puentes y azoteas." },
+  { nombre: "Jefe Enojón", rol: "El jefe final", img: "img/jefe_perro.png", chips: ["5 vidas", "Se acelera con cada golpe"],
+    desc: "El perro guardián del último pan de Morelia. Cada pisotón que le das lo hace más rápido y más furioso, y su arena al final del Centro Histórico es la única puerta hacia la victoria." },
+  { nombre: "Perro del rumbo", rol: "Enemigo terrestre", img: "img/enemigo_perro.png", peligro: 60,
+    desc: "Patrulla los patios industriales. En cuanto te ve cruzar su territorio, corre tras ti y no se detiene fácilmente. Si te alcanza, te quita panes y vida." },
+  { nombre: "Cuervo ladrón", rol: "Enemigo aéreo", img: "img/enemigo_cuervo.png", peligro: 45,
+    desc: "Vuela bajo entre los arcos del Centro y te arrebata un pan cuando menos lo esperas. Suerte esquivarlo: llega desde arriba y en silencio." }
+];
+
+// NUEVO v0.7: preguntas frecuentes
+const PREGUNTAS = [
+  { p: "¿Es gratis?", r: "Sí. Migajas es gratuito y esta PWA también: sin compras y sin anuncios." },
+  { p: "¿Funciona sin internet?", r: "Sí. La PWA guarda una copia en tu celular o computadora, así que puedes abrirla sin conexión y leer todo sobre el juego. Lo que sí necesita internet es traer el ranking y tu progreso en vivo; en cuanto vuelve la red, se actualiza sola." },
+  { p: "¿Cómo la instalo en mi celular?", r: "En Android (Chrome): menú de los tres puntos → “Instalar aplicación” o “Añadir a pantalla de inicio”. En iPhone (Safari): botón Compartir → “Agregar a inicio”. Cuando tu navegador lo permite, aquí también aparece un botón “Instalar app”." },
+  { p: "¿Dónde se guardan mis puntajes?", r: "En Firebase, con la misma cuenta que usas en el juego de Unity y en la app de Android. Por eso tu mejor partida y tus últimas 10 partidas aparecen aquí sin que hagas nada." },
+  { p: "¿Quién es el jefe final?", r: "El Jefe Enojón: el perro guardián del último pan. Tiene 5 vidas, se enoja y acelera con cada pisotón que le das. Al vencerlo, la meta del Centro de Morelia por fin se abre." }
+];
+
 let fb = null;
 
 async function conectarFirebase() {
@@ -184,7 +205,43 @@ async function cambiarNombre(nuevo) {
 
 function salir() { fb.authMod.signOut(fb.auth); }
 
+// "olvide mi contrasena"
+async function restablecer(correo) {
+  const { authMod, auth } = fb;
+  const c = (correo || "").trim();
+  if (!c) return "Escribe tu correo arriba y luego toca aquí.";
+  try {
+    await authMod.sendPasswordResetEmail(auth, c);
+    return null;
+  } catch (e) {
+    return ERRORES_AUTH[e.code] || "No se pudo enviar el correo: " + e.message;
+  }
+}
+
+// texto para compartir mi puntaje
+function textoCompartir() {
+  const s = estado.miScore || {};
+  const nombre = nombreJugadorActual() || "Un jugador";
+  return nombre + " suma " + (s.puntos ?? 0) + " puntos y " + (s.panes ?? 0) +
+    " panes en Migajas (Josh y los Panes), hasta " + (s.nivel ?? "el inicio") +
+    ". ¿Puedes pasarme?";
+}
+
 const ICONO_LOGO = `<svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="2"/><circle cx="9" cy="10" r="1.8"/><path d="M4.5 18l4.8-4.8 3.4 3.4 3.1-3.1 3.7 3.7"/></svg>`;
+
+// NUEVO v0.7: cinta de papel picado para el hero
+const PAPEL_PICADO = `
+<svg class="papel" viewBox="0 0 280 16" preserveAspectRatio="none" aria-hidden="true">
+  <defs>
+    <pattern id="picado" width="40" height="16" patternUnits="userSpaceOnUse">
+      <rect width="40" height="10" fill="#C0492B"/>
+      <path d="M0,10 L10,16 L20,10 L30,16 L40,10 Z" fill="#C0492B"/>
+      <circle cx="10" cy="5" r="2.4" fill="#FFEFDA"/>
+      <circle cx="30" cy="5" r="2.4" fill="#E0A33A"/>
+    </pattern>
+  </defs>
+  <rect width="280" height="16" fill="url(#picado)"/>
+</svg>`;
 
 const slot = (etiqueta, extra = "", src = "") => src
   ? `<figure class="slot con-img ${extra}">
@@ -228,19 +285,132 @@ const filaRanking = (j, i, max) => {
 const podio = (j, pos) =>
   `<div class="podio p${pos}"><b class="medalla">${pos}</b>${avatar(j.nombre, "grande")}<span>${j.nombre}</span><b>${j.puntos} pts</b></div>`;
 
+// NUEVO v0.7: tarjeta de personaje (elenco completo)
+const fichaPersona = e => `
+  <article class="card ficha">
+    ${slot(e.nombre, "md sprite", e.img)}
+    <div class="ficha-info">
+      <h4>${e.nombre}</h4>
+      <p class="sub">${e.rol}</p>
+      <p>${e.desc}</p>
+      ${e.chips ? `<div class="chips">${e.chips.map(chip).join("")}</div>` : ""}
+      ${e.peligro ? `<div class="peligro">
+          <span>Peligro ${e.peligro}/100</span>
+          <div class="bar-peligro" style="width:${e.peligro}%"></div>
+        </div>` : ""}
+    </div>
+  </article>`;
+
+const seccionFAQ = () => `
+  <h3>Preguntas rápidas</h3>
+  ${PREGUNTAS.map(q => `<details class="faq"><summary>${q.p}</summary><p>${q.r}</p></details>`).join("")}`;
+
+// NUEVO v0.7: grafica de "mi progreso" con las ultimas partidas
+function dibujarGrafica(id) {
+  const cv = document.getElementById(id);
+  if (!cv || !estado.partidas.length) return;
+
+  const datos = estado.partidas.slice().reverse();   // orden cronologico
+  const dpr = window.devicePixelRatio || 1;
+  const w = cv.clientWidth || 600;
+  const h = 190;
+  cv.width = Math.round(w * dpr);
+  cv.height = Math.round(h * dpr);
+  const ctx = cv.getContext("2d");
+  ctx.scale(dpr, dpr);
+
+  const pL = 36, pR = 12, pT = 12, pB = 26;
+  const areaW = w - pL - pR;
+  const areaH = h - pT - pB;
+  const maxP = Math.max(...datos.map(d => d.puntos ?? 0), 100);
+  const pasoX = datos.length > 1 ? areaW / (datos.length - 1) : 0;
+  const punto = i => ({
+    x: pL + (datos.length > 1 ? i * pasoX : areaW / 2),
+    y: pT + areaH - ((datos[i].puntos ?? 0) / maxP) * areaH
+  });
+
+  const Corteza = "#8B5A2B", Horneado = "#E0A33A", Choco = "#4E2F1A", Borde = "#e3cfae";
+
+  // Rejilla y etiquetas del eje Y
+  ctx.font = "11px system-ui, sans-serif";
+  ctx.strokeStyle = Borde;
+  ctx.fillStyle = Choco;
+  for (let g = 0; g <= 2; g++) {
+    const y = pT + (areaH * g) / 2;
+    ctx.globalAlpha = 0.6;
+    ctx.beginPath();
+    ctx.moveTo(pL, y); ctx.lineTo(w - pR, y);
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+    ctx.fillText(String(Math.round((maxP * (2 - g)) / 2)), 6, y + 4);
+  }
+
+  // Area bajo la linea
+  ctx.beginPath();
+  ctx.moveTo(punto(0).x, pT + areaH);
+  for (let i = 0; i < datos.length; i++) { const p = punto(i); ctx.lineTo(p.x, p.y); }
+  ctx.lineTo(punto(datos.length - 1).x, pT + areaH);
+  ctx.closePath();
+  ctx.fillStyle = "rgba(224,163,58,.28)";
+  ctx.fill();
+
+  // Linea
+  ctx.beginPath();
+  for (let i = 0; i < datos.length; i++) { const p = punto(i); i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y); }
+  ctx.strokeStyle = Corteza;
+  ctx.lineWidth = 3;
+  ctx.lineJoin = "round";
+  ctx.lineCap = "round";
+  ctx.stroke();
+
+  // Puntos
+  for (let i = 0; i < datos.length; i++) {
+    const p = punto(i);
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, 4, 0, Math.PI * 2);
+    ctx.fillStyle = Horneado;
+    ctx.fill();
+    ctx.strokeStyle = Choco;
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+  }
+
+  // Fechas de inicio y fin
+  const fechaDe = d => (d && d.fecha && d.fecha.toDate) ? d.fecha.toDate() : null;
+  const f0 = fechaDe(datos[0]), fN = fechaDe(datos[datos.length - 1]);
+  ctx.fillStyle = Choco;
+  ctx.globalAlpha = 0.75;
+  if (f0) ctx.fillText(f0.toLocaleDateString("es-MX", { day: "numeric", month: "short" }), pL - 8, h - 8);
+  if (fN && datos.length > 1) {
+    const t = fN.toLocaleDateString("es-MX", { day: "numeric", month: "short" });
+    ctx.fillText(t, w - pR - ctx.measureText(t).width, h - 8);
+  }
+  ctx.globalAlpha = 1;
+}
+
+const bloqueGrafica = () => {
+  if (!estado.partidas.length) {
+    return `<p class="nota">Cuando juegues con tu sesión iniciada, aquí verás la curva de tus últimas partidas: cada barra de puntos cuenta una historia.</p>`;
+  }
+  return `<canvas id="grafica-progreso" class="grafica" role="img"
+    aria-label="Gráfica de puntos de tus últimas ${estado.partidas.length} partidas"></canvas>
+    <p class="nota">Cada punto es una partida (tus últimas ${estado.partidas.length}): la línea muestra cómo va tu puntaje. ¿Va para arriba? A la panadería se le respeta.</p>`;
+};
+
 const vistas = {
   inicio: () => `
     <section class="hero">
+      ${PAPEL_PICADO}
       ${slot("Logo de Migajas", "xl", "img/logo_migajas.webp")}
       <h1>Migajas</h1>
       <p class="lema">“Un día sin pan es un día perdido.”</p>
-      <p class="intro">Juego de plataformas 2D inspirado en Morelia, Michoacán. Acompaña a Josh por la Ciudad Industrial y el Centro Histórico recogiendo panes mientras esquiva perros y cuervos, y prepárate para el jefe final.</p>
+      <p class="intro">Juego de plataformas 2D inspirado en Morelia, Michoacán. Acompaña a Josh por la Ciudad Industrial y el Centro Histórico recogiendo panes mientras esquiva perros y cuervos… y cuídate del Jefe Enojón.</p>
       <div class="acciones">
-        <a class="btn" href="#juego">Conoce el juego</a>
+        <a class="btn grande" href="#juego">¡Quiero jugar!</a>
         <a class="btn alt" href="#ranking">Ver ranking</a>
         <button class="btn alt" id="instalar" hidden>Instalar app</button>
       </div>
-      <div class="chips centro">${chip("2 mundos")}${chip("2 enemigos")}${chip("1 jefe final en camino")}${chip("Hecho en Unity")}</div>
+      <div class="chips centro">${chip("Gratis")}${chip("Funciona sin conexión")}${chip("Hecho en Morelia")}${chip("2 mundos · 1 jefe")}</div>
     </section>`,
 
   juego: () => `
@@ -257,30 +427,15 @@ const vistas = {
         <p>${m.desc}</p>
         <p class="amb">${m.amb}</p>
       </article>`).join("")}
-    <article class="card breve">
-      ${slot("Jefe final", "md sprite", "img/jefe_perro.png")}
-      <h4>Jefe final</h4>
-      <p class="sub">Identidad en secreto</p>
-      <p>El guardián del último pan de Morelia sigue en desarrollo. Cuando el diseño esté listo, este espacio contará su historia y su arena de batalla.</p>
-    </article>
 
-    <h3>Enemigos</h3>
-    ${ENEMIGOS.map(e => `
-      <article class="card ficha">
-        ${slot(e.nombre, "md sprite", e.img)}
-        <div class="ficha-info">
-          <h4>${e.nombre}</h4>
-          <p class="sub">${e.rol}</p>
-          <p>${e.desc}</p>
-          <div class="peligro">
-            <span>Peligro ${e.peligro}/100</span>
-            <div class="bar-peligro" style="width:${e.peligro}%"></div>
-          </div>
-        </div>
-      </article>`).join("")}
+    <h3>Personajes</h3>
+    <p class="intro">Todos tienen su historia: el héroe con hambre, los ladrones con alas y patas… y el guardián peludo del último pan.</p>
+    ${ELENCO.map(fichaPersona).join("")}
 
     <h3>Cómo se juega</h3>
-    <ol class="pasos">${COMO_JUGAR.map(p => `<li>${p}</li>`).join("")}</ol>`,
+    <ol class="pasos">${COMO_JUGAR.map(p => `<li>${p}</li>`).join("")}</ol>
+
+    ${seccionFAQ()}`,
 
   ranking: () => {
     const max = Math.max(...estado.ranking.map(j => j.puntos), 1);
@@ -318,6 +473,8 @@ const vistas = {
            ${stat(s.panes ?? 0, "panes recogidos")}${stat(s.vidas ?? 0, "vidas")}${stat(s.puntos ?? 0, "puntos")}
          </div>
          <p>Nivel alcanzado: <b>${s.nivel ?? "Aún sin jugar"}</b>.</p>
+         <h3>Tu curva de partidas</h3>
+         ${bloqueGrafica()}
          <p class="nota">Sesión: <b>${estado.usuario.email}</b>. El juego actualiza estos datos al terminar un nivel o una partida.</p>`
       : `<p>Cargando tu progreso...</p>`;
     return `<h2>Mi progreso</h2>${cuerpo}`;
@@ -346,6 +503,7 @@ const vistas = {
             <button class="btn" type="submit">Entrar</button>
             <button class="btn alt" type="button" id="modo-crear">Crear cuenta</button>
           </div>
+          <button class="enlace" type="button" id="olvide">¿Olvidaste tu contraseña?</button>
         </form>`;
     }
     const u = estado.usuario;
@@ -356,10 +514,15 @@ const vistas = {
     const puesto = pos >= 0
       ? `Vas en el <b>puesto ${pos + 1}</b> del ranking global.`
       : "Aún no apareces en el ranking: termina un nivel en el juego para sumar puntos.";
+    const partidasJugadas = estado.partidas.length
+      ? estado.partidas[0].partidasTotales ?? estado.partidas.length
+      : 0;
     const numeros = s
       ? `<div class="stats">
-           ${stat(s.panes ?? 0, "panes recogidos")}${stat(s.vidas ?? 0, "vidas")}${stat(s.puntos ?? 0, "puntos")}
+           ${stat(s.puntos ?? 0, "mejor puntaje")}${stat(s.panes ?? 0, "panes recogidos")}${stat(partidasJugadas, "partidas registradas")}${stat(pos >= 0 ? "#" + (pos + 1) : "—", "puesto en el ranking")}
          </div>
+         <h3>Tu curva de partidas</h3>
+         ${bloqueGrafica()}
          <p>Tu mejor partida suma <b>${s.puntos ?? 0} puntos</b>, con <b>${s.panes ?? 0} panes</b> recogidos, y llegaste hasta <b>${s.nivel ?? "el inicio"}</b>.</p>`
       : `<p>Cargando tus números...</p>`;
     const partidas = estado.partidas.length
@@ -396,7 +559,10 @@ const vistas = {
       ${numeros}
       <h3>Tus partidas</h3>
       ${partidas}
-      <button class="btn alt" id="cerrar-sesion">Cerrar sesión</button>`;
+      <div class="acciones">
+        <button class="btn alt" id="compartir">Compartir mi puntaje</button>
+        <button class="btn alt" id="cerrar-sesion">Cerrar sesión</button>
+      </div>`;
   },
 
   acerca: () => `
@@ -410,7 +576,8 @@ const vistas = {
       ${slot("Kamalon Games", "md banner", "img/logo_kamalon.webp")}
       ${slot("Ícono de la app", "md sprite", "img/icono_concha.png")}
     </div>
-    <p class="version">Versión 0.5 · Morelia, Michoacán</p>`
+    ${seccionFAQ()}
+    <p class="version">Versión 0.7 · Hecho con cariño en Morelia, Michoacán</p>`
 };
 
 const TITULOS = { inicio: "Inicio", juego: "El juego", ranking: "Ranking", progreso: "Mi progreso", perfil: "Tu perfil", acerca: "Acerca" };
@@ -429,6 +596,8 @@ function navegar() {
   document.title = "Migajas · " + TITULOS[ruta];
   conectarEventos(ruta);
   conectarInstalar();
+  // NUEVO v0.7: pintar la grafica de progreso si esta pantalla la trae
+  if (["perfil", "progreso"].includes(ruta)) dibujarGrafica("grafica-progreso");
 }
 
 function conectarEventos(ruta) {
@@ -458,6 +627,16 @@ function conectarEventos(ruta) {
           mostrar(await entrar(correo, clave));
         }
       });
+
+      // olvide mi contrasena
+      const btnOlvide = document.getElementById("olvide");
+      if (btnOlvide) btnOlvide.onclick = async () => {
+        const correo = document.getElementById("correo").value.trim();
+        const e = await restablecer(correo);
+        msg.textContent = e || "Te enviamos un correo para crear una contraseña nueva. Revisa tu bandeja (y la carpeta de spam).";
+        msg.hidden = false;
+        msg.classList.toggle("ok", !e);
+      };
     }
     const formNombre = document.getElementById("form-nombre");
     if (formNombre) {
@@ -470,9 +649,33 @@ function conectarEventos(ruta) {
     }
     const salirBtn = document.getElementById("cerrar-sesion");
     if (salirBtn) salirBtn.onclick = salir;
+
+    // compartir mi puntaje (WhatsApp, correo, mensaje, etc.)
+    const btnCompartir = document.getElementById("compartir");
+    if (btnCompartir) btnCompartir.onclick = async () => {
+      const texto = textoCompartir();
+      try {
+        if (navigator.share) {
+          await navigator.share({ title: "Migajas", text: texto, url: location.origin + location.pathname });
+        } else {
+          await navigator.clipboard.writeText(texto + " " + location.origin + location.pathname);
+          const original = btnCompartir.textContent;
+          btnCompartir.textContent = "¡Copiado!";
+          setTimeout(() => { btnCompartir.textContent = original; }, 2000);
+        }
+      } catch (_) { /* el usuario canceló la ventana de compartir */ }
+    };
   }
 }
 window.addEventListener("hashchange", navegar);
+
+// v0.7: redibujar la grafica si la ventana cambia de tamano
+let retrasoGrafica = null;
+window.addEventListener("resize", () => {
+  if (!["perfil", "progreso"].includes(rutaActual())) return;
+  clearTimeout(retrasoGrafica);
+  retrasoGrafica = setTimeout(() => dibujarGrafica("grafica-progreso"), 150);
+});
 
 let promptInstalar = null;
 window.addEventListener("beforeinstallprompt", e => { e.preventDefault(); promptInstalar = e; conectarInstalar(); });

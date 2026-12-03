@@ -4,6 +4,11 @@ PWA oficial del juego de plataformas 2D **Migajas: Josh y los Panes** (desarroll
 ambientado en Morelia, Michoacán. Aquí se consulta el ranking global, el progreso de los
 jugadores y se gestiona la cuenta.
 
+## Novedades v0.5
+- **Tus partidas** en el perfil: las últimas 10 partidas guardadas por el juego
+  (puntos, panes, nivel y fecha), más los números con contexto.
+- Requiere publicar las reglas de Firestore v2 y el juego con FirebaseGuardado v2.
+
 ## Novedades v0.4
 
 1. **Instalación como app propia**: el manifest ahora tiene `id` único (`migajas-josh-panes-v1`),

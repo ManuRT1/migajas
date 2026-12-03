@@ -1,9 +1,9 @@
-const CACHE = "josh-panes-v9";
+const CACHE = "josh-panes-v11";
 const SHELL = ["./", "index.html", "styles.css", "app.js", "manifest.json", "offline.html",
   "icons/icon-192.png", "icons/icon-512.png", "icons/icon-maskable-512.png",
   "img/logo_migajas.webp", "img/nivel1_industrial.webp", "img/nivel2_catedral.webp",
   "img/logo_kamalon.webp", "img/enemigo_perro.png", "img/enemigo_cuervo.png",
-  "img/jefe_perro.png", "img/icono_concha.png"];
+  "img/jefe_perro.png", "img/icono_concha.png", "img/josh.png", "img/pan.png"];
 
 self.addEventListener("install", e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)));
