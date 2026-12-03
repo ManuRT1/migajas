@@ -148,6 +148,16 @@ main{max-width:52rem;margin:0 auto;padding:1.6rem 1.2rem}
 .partida .niv{flex:1;text-align:right;font-size:.8rem;color:var(--corteza);opacity:.8;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .partida .fec{font-size:.78rem;color:var(--corteza);opacity:.65}
 
+/* v0.9: Top 10 con medallas (1 oro, 2 plata, 3 bronce) y conteo total */
+.partida .pos{min-width:1.7rem;height:1.7rem;display:flex;align-items:center;justify-content:center;border-radius:50%;background:var(--pergamino);border:2px solid var(--borde);font-weight:800;font-size:.85rem;color:var(--choco);flex:none}
+.partida.p1 .pos{background:#f7c948;border-color:#b8860b;color:#5c3d00}
+.partida.p2 .pos{background:#d9d9e3;border-color:#8e8ea0;color:#3d3d4d}
+.partida.p3 .pos{background:#e8b48a;border-color:#a05a2c;color:#4a2a10}
+.partida.p1{background:#fffbea;border-color:#e0a33a}
+.partida.p1 .ptos b{color:#b8860b}
+.chip-count{display:inline-block;vertical-align:middle;margin-left:.4rem;padding:.14rem .6rem;border-radius:999px;background:var(--horneado);color:#fff;font-size:.72rem;font-weight:700;letter-spacing:.02em}
+@media(max-width:640px){.chip-count{display:block;width:max-content;margin:.25rem 0 0}}
+
 .grafica{width:100%;height:190px;display:block;border:2px solid var(--borde);border-radius:.9rem;background:var(--pergamino);margin:.6rem 0}
 .faq{border:2px solid var(--borde);border-radius:.9rem;background:var(--blanco);padding:.7rem 1rem;margin:.55rem 0}
 .faq summary{font-weight:700;cursor:pointer;color:var(--corteza);font-size:1rem}

@@ -1,20 +1,19 @@
 // ============================================================================
-//  Migajas - Josh y los Panes · PWA companera · app.js v0.8
+//  Migajas - Josh y los Panes · PWA companera · app.js v0.9
 //
-//  NOVEDADES v0.8 (revision de diseño con feedback de jugadores):
-//   - Inicio: escena animada (cielo con nubes en movimiento, sol, silueta de
-//     la catedral de Morelia y el sprite real de Josh). Se quito el boton
-//     "¡Quiero jugar!" (sobra: la pestana "El juego" ya esta en el menu) y
-//     la tira de etiquetas se movio a "El juego".
-//   - El juego: se quitaron las preguntas frecuentes (viven solo en "Acerca",
-//     reescritas para que se entiendan a la primera), se agrego el bloque de
-//     video (si pones video/gameplay.mp4 se reproduce solo) y el Jefe Enojon
-//     ahora muestra su NIVEL DE PELIGRO (95/100).
-//   - Ranking: podio nuevo con pedestales a distintas alturas, corona para el
-//     primer lugar y filas con barra animada. Se quito la leyenda de abajo.
-//   - Progreso y perfil: numeros con icono (pan, vida, estrella, banderín).
-//   - Service worker v12: misma estrategia red-primero, version subida para
-//     que la copia sin conexión se refresque sola.
+//  NOVEDADES v0.9 (guardado de TODAS las partidas + Top 10 con fecha):
+//   - Tu perfil: ahora muestra tus 10 MEJORES partidas de todos los tiempos
+//     (ordenadas por puntos, con fecha, panes, nivel y medallas 1-2-3).
+//     Antes eran las ultimas 10; ahora es un Top 10 real: Unity guarda TODAS
+//     tus partidas (jugadores/{uid}/partidas) y aqui se leen las mejores.
+//   - Conteo exacto de "partidas jugadas" con getCountFromServer (1 lectura;
+//     antes se mostraba maximo 10 por el limite de la consulta).
+//   - La curva de progreso sigue siendo cronologica y ahora usa sus propias
+//     ultimas 12 partidas (el Top 10 y la curva piden ordenamientos distintos).
+//   - FAQ actualizada: explica que se guardan todas las partidas.
+//   - Service worker v13: version subida para refrescar la copia sin conexion.
+//   - (v0.8 se conservaba: inicio animado, sin boton "Quiero jugar", jefe con
+//     nivel de peligro, podio del ranking, video opcional, FAQ en Acerca.)
 // ============================================================================
 
 const FIREBASE_CONFIG = {
@@ -37,7 +36,9 @@ const estado = {
   usuario: null,
   miScore: null,
   perfil: null,
-  partidas: []   // historial de partidas (jugadores/{uid}/partidas)
+  partidas: [],  // v0.9: TOP 10 por puntos (jugadores/{uid}/partidas)
+  curva: [],     // v0.9: ultimas 12 partidas por fecha (para la grafica)
+  totalPartidas: null // v0.9: conteo exacto de TODAS tus partidas
 };
 
 const MUNDOS = [
@@ -78,7 +79,7 @@ const PREGUNTAS = [
   { p: "¿Cómo la instalo en mi celular?",
     r: "Android (Chrome): menú de tres puntos → “Instalar aplicación”. iPhone (Safari): botón Compartir → “Agregar a pantalla de inicio”. Si tu navegador lo permite, también verás el botón “Instalar app” en el inicio." },
   { p: "¿Cómo aparecen mis puntos en el ranking?",
-    r: "Cada pan vale 10 puntos. Juega con tu sesión iniciada y, al terminar un nivel, tu mejor partida se registra sola: así aparece tu nombre en el ranking." },
+    r: "Cada pan vale 10 puntos. Con tu sesión iniciada, TODAS tus partidas se guardan solas: el ranking muestra tu mejor puntaje y en Tu perfil ves tus 10 mejores partidas con la fecha en que las jugaste." },
   { p: "¿Necesito una cuenta?",
     r: "Para jugar, no. La cuenta solo sirve para guardar tu puntaje, ver tu progreso aquí y aparecer en el ranking con el nombre que tú elijas." },
   { p: "¿Quién es el Jefe Enojón?",
@@ -105,6 +106,7 @@ async function conectarFirebase() {
       cargarMiScore();
       escucharPerfil();
       escucharPartidas();
+      escucharCurva();
       navegar();
     });
     observarRanking();
@@ -159,20 +161,55 @@ function escucharPerfil() {
   }, err => console.warn("Perfil:", err.message));
 }
 
-// Historial de partidas del jugador (ultimas 10). Cada entrada la escribe
-// el juego de Unity (FirebaseGuardado v2) al terminar un nivel o perder.
+// v0.9: TOP 10 REAL. Unity (FirebaseGuardado) guarda TODAS las partidas en
+// jugadores/{uid}/partidas; aqui se leen las 10 MEJORES de todos los tiempos
+// ordenando por puntos (orden por un solo campo: no requiere indice compuesto).
 function escucharPartidas() {
   if (!fb || !estado.usuario) { estado.partidas = []; return; }
   const { fsMod, db } = fb;
   const q = fsMod.query(
     fsMod.collection(db, "jugadores", estado.usuario.uid, "partidas"),
-    fsMod.orderBy("fecha", "desc"),
+    fsMod.orderBy("puntos", "desc"),
     fsMod.limit(10)
   );
   fsMod.onSnapshot(q, snap => {
     estado.partidas = snap.docs.map(d => d.data());
+    contarPartidas();   // refresca el conteo total cuando entra una partida
     if (["perfil", "progreso"].includes(rutaActual())) navegar();
   }, err => console.warn("Partidas:", err.message));
+}
+
+// v0.9: la curva sigue siendo cronologica, asi que pide las ultimas 12 por
+// fecha aparte (el Top 10 ordena por puntos; son dos vistas distintas).
+function escucharCurva() {
+  if (!fb || !estado.usuario) { estado.curva = []; return; }
+  const { fsMod, db } = fb;
+  const q = fsMod.query(
+    fsMod.collection(db, "jugadores", estado.usuario.uid, "partidas"),
+    fsMod.orderBy("fecha", "desc"),
+    fsMod.limit(12)
+  );
+  fsMod.onSnapshot(q, snap => {
+    estado.curva = snap.docs.map(d => d.data());
+    if (["perfil", "progreso"].includes(rutaActual())) navegar();
+  }, err => console.warn("Curva:", err.message));
+}
+
+// v0.9: cuantas partidas llevas EN TOTAL (se guardan todas, no solo 10).
+// getCountFromServer cuesta 1 lectura y no descarga los documentos.
+async function contarPartidas() {
+  if (!fb || !estado.usuario) { estado.totalPartidas = null; return; }
+  try {
+    const { fsMod, db } = fb;
+    const col = fsMod.collection(db, "jugadores", estado.usuario.uid, "partidas");
+    const cont = await fsMod.getCountFromServer(fsMod.query(col));
+    estado.totalPartidas = cont.data().count;
+    if (rutaActual() === "perfil") navegar();
+  } catch (e) {
+    // Sin conexion u otro detalle: se muestran las que ya cargaron.
+    estado.totalPartidas = estado.partidas.length || null;
+    console.warn("Conteo:", e.message || e);
+  }
 }
 
 const ERRORES_AUTH = {
@@ -394,12 +431,13 @@ function montarVideo() {
   video.load();
 }
 
-// NUEVO v0.7: grafica de "mi progreso" con las ultimas partidas
+// v0.7: grafica de "mi progreso". v0.9: usa estado.curva (ultimas 12 por
+// fecha) porque estado.partidas ahora es el Top 10 ordenado por puntos.
 function dibujarGrafica(id) {
   const cv = document.getElementById(id);
-  if (!cv || !estado.partidas.length) return;
+  if (!cv || !estado.curva.length) return;
 
-  const datos = estado.partidas.slice().reverse();   // orden cronologico
+  const datos = estado.curva.slice().reverse();   // orden cronologico
   const dpr = window.devicePixelRatio || 1;
   const w = cv.clientWidth || 600;
   const h = 190;
@@ -478,12 +516,12 @@ function dibujarGrafica(id) {
 }
 
 const bloqueGrafica = () => {
-  if (!estado.partidas.length) {
+  if (!estado.curva.length) {
     return `<p class="nota">Cuando juegues con tu sesión iniciada, aquí verás la curva de tus últimas partidas: cada punto es una partida.</p>`;
   }
   return `<canvas id="grafica-progreso" class="grafica" role="img"
-    aria-label="Gráfica de puntos de tus últimas ${estado.partidas.length} partidas"></canvas>
-    <p class="nota">Cada punto es una partida (tus últimas ${estado.partidas.length}): la línea muestra cómo va tu puntaje. ¿Va para arriba? A la panadería se le respeta.</p>`;
+    aria-label="Gráfica de puntos de tus últimas ${estado.curva.length} partidas"></canvas>
+    <p class="nota">Cada punto es una partida (tus últimas ${estado.curva.length}): la línea muestra cómo va tu puntaje. ¿Va para arriba? A la panadería se le respeta.</p>`;
 };
 
 const vistas = {
@@ -609,9 +647,8 @@ const vistas = {
     const puesto = pos >= 0
       ? `Vas en el <b>puesto ${pos + 1}</b> del ranking global.`
       : "Aún no apareces en el ranking: termina un nivel en el juego para sumar puntos.";
-    const partidasJugadas = estado.partidas.length
-      ? estado.partidas[0].partidasTotales ?? estado.partidas.length
-      : 0;
+    // v0.9: conteo real de partidas guardadas (respaldo: las ya cargadas).
+    const partidasJugadas = estado.totalPartidas ?? estado.partidas.length;
     const numeros = s
       ? `<div class="stats">
            ${stat(s.puntos ?? 0, "mejor puntaje", ICONO.puntos)}${stat(s.panes ?? 0, "panes recogidos", ICONO.pan)}${stat(partidasJugadas, "partidas registradas", ICONO.partida)}${stat(pos >= 0 ? "#" + (pos + 1) : "—", "puesto en el ranking", ICONO.medalla)}
@@ -620,12 +657,18 @@ const vistas = {
          ${bloqueGrafica()}
          <p>Tu mejor partida suma <b>${s.puntos ?? 0} puntos</b>, con <b>${s.panes ?? 0} panes</b> recogidos, y llegaste hasta <b>${s.nivel ?? "el inicio"}</b>.</p>`
       : `<p>Cargando tus números...</p>`;
-    const partidas = estado.partidas.length
+    // v0.9: Top 10 con fecha, medallas para los tres primeros y conteo total.
+    const demas = estado.totalPartidas && estado.totalPartidas > estado.partidas.length
+      ? ` Las demás ${estado.totalPartidas - estado.partidas.length} también quedan guardadas.`
+      : "";
+    const lista = estado.partidas.length
       ? `<div class="lista-partidas">
-           ${estado.partidas.map(p => {
+           ${estado.partidas.map((p, i) => {
              const f = p.fecha && p.fecha.toDate ? p.fecha.toDate() : null;
-             const cuando = f ? f.toLocaleDateString("es-MX", { day: "numeric", month: "short" }) : "";
-             return `<div class="partida">
+             const cuando = f ? f.toLocaleDateString("es-MX", { day: "numeric", month: "short", year: "numeric" }) : "";
+             const medalla = i === 0 ? " p1" : i === 1 ? " p2" : i === 2 ? " p3" : "";
+             return `<div class="partida${medalla}">
+               <span class="pos" aria-hidden="true">${i + 1}</span>
                <span class="ptos"><b>${p.puntos ?? 0}</b> pts</span>
                <span class="panes">${p.panes ?? 0} panes</span>
                <span class="niv">${p.nivel ?? ""}</span>
@@ -633,8 +676,8 @@ const vistas = {
              </div>`;
            }).join("")}
          </div>
-         <p class="nota">Se muestran tus últimas 10 partidas: cada nivel terminado (o perdido) queda registrado.</p>`
-      : `<p class="nota">Aún no hay partidas registradas. Juega en Unity con tu sesión iniciada: al terminar un nivel o perder, la partida aparecerá aquí.</p>`;
+         <p class="nota">Estas son tus <b>10 mejores partidas</b> de todos los tiempos, con la fecha en que las jugaste.${demas} Cada partida (ganada o perdida) se registra sola.</p>`
+      : `<p class="nota">Aún no hay partidas registradas. Juega en Unity con tu sesión iniciada: al ganar, perder o pasar de nivel, la partida queda guardada aquí.</p>`;
     return `<h2>Tu perfil</h2>
       <div class="card perfil-cab">
         ${avatar(nombre, "xl")}
@@ -652,8 +695,8 @@ const vistas = {
       </form>
       <h3>Tus números</h3>
       ${numeros}
-      <h3>Tus partidas</h3>
-      ${partidas}
+      <h3>Tus mejores partidas${estado.totalPartidas ? ` <span class="chip-count">${estado.totalPartidas} jugadas</span>` : ""}</h3>
+      ${lista}
       <div class="acciones">
         <button class="btn alt" id="compartir">Compartir mi puntaje</button>
         <button class="btn alt" id="cerrar-sesion">Cerrar sesión</button>
@@ -672,7 +715,7 @@ const vistas = {
       ${slot("Ícono de la app", "md sprite", "img/icono_concha.png")}
     </div>
     ${seccionFAQ()}
-    <p class="version">Versión 0.8 · Hecho con cariño en Morelia, Michoacán</p>`
+    <p class="version">Versión 0.9 · Hecho con cariño en Morelia, Michoacán</p>`
 };
 
 const TITULOS = { inicio: "Inicio", juego: "El juego", ranking: "Ranking", progreso: "Mi progreso", perfil: "Tu perfil", acerca: "Acerca" };
