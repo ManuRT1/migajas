@@ -1,8 +1,9 @@
 {
-  "name": "Josh y los Panes",
-  "short_name": "Josh Panes",
-  "description": "Ranking, progreso y novedades del juego Josh y los Panes, ambientado en Morelia, Michoacán",
-  "start_url": "./index.html",
+  "id": "migajas-josh-panes-v1",
+  "name": "Migajas — Josh y los Panes",
+  "short_name": "Migajas",
+  "description": "Ranking, progreso y novedades del juego Migajas: Josh y los Panes, ambientado en Morelia, Michoacán",
+  "start_url": "./?origen=pwa",
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait",

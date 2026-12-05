@@ -1,9 +1,9 @@
-const CACHE = "josh-panes-v8";
+const CACHE = "josh-panes-v13";
 const SHELL = ["./", "index.html", "styles.css", "app.js", "manifest.json", "offline.html",
   "icons/icon-192.png", "icons/icon-512.png", "icons/icon-maskable-512.png",
   "img/logo_migajas.webp", "img/nivel1_industrial.webp", "img/nivel2_catedral.webp",
   "img/logo_kamalon.webp", "img/enemigo_perro.png", "img/enemigo_cuervo.png",
-  "img/jefe_perro.png", "img/icono_concha.png", "img/josh_hoja.png"];
+  "img/jefe_perro.png", "img/icono_concha.png", "img/josh.png", "img/pan.png"];
 
 self.addEventListener("install", e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)));
@@ -28,7 +28,20 @@ self.addEventListener("fetch", (e) => {
     return; // sin respondWith => el navegador maneja la petición normal
   }
 
+  // Estrategia: red primero (tus cambios se ven al instante), caché de respaldo sin conexión
   e.respondWith(
-    caches.match(e.request).then((r) => r || fetch(e.request))
+    fetch(e.request)
+      .then((r) => {
+        if (r && r.ok) {
+          const copia = r.clone();
+          caches.open(CACHE).then((c) => c.put(e.request, copia));
+        }
+        return r;
+      })
+      .catch(() =>
+        caches.match(e.request).then((r) =>
+          r || (e.request.mode === "navigate" ? caches.match("offline.html") : undefined)
+        )
+      )
   );
 });
