@@ -1,11 +1,20 @@
 // ============================================================================
-//  Migajas - Josh y los Panes · PWA companera · app.js v0.9
+//  Migajas - Josh y los Panes · PWA companera · app.js v0.9.1
+//
+//  ARREGLO v0.9.1 (por eso el Top 10 nunca salia):
+//   - Las 3 consultas de partidas (Top 10, curva y conteo) leian
+//     jugadores/{uid}/partidas, pero Unity (FirebaseManager v5) guarda
+//     TODAS las partidas en scores/{uid}/partidas. Rutas distintas =
+//     0 partidas siempre. Ahora las tres leen scores/{uid}/partidas,
+//     que es donde Unity escribe de verdad.
+//   - En la lista del Top 10, si la partida tiene completado = true se
+//     muestra "Ganada" en la columna del nivel.
 //
 //  NOVEDADES v0.9 (guardado de TODAS las partidas + Top 10 con fecha):
 //   - Tu perfil: ahora muestra tus 10 MEJORES partidas de todos los tiempos
 //     (ordenadas por puntos, con fecha, panes, nivel y medallas 1-2-3).
 //     Antes eran las ultimas 10; ahora es un Top 10 real: Unity guarda TODAS
-//     tus partidas (jugadores/{uid}/partidas) y aqui se leen las mejores.
+//     tus partidas y aqui se leen las mejores.
 //   - Conteo exacto de "partidas jugadas" con getCountFromServer (1 lectura;
 //     antes se mostraba maximo 10 por el limite de la consulta).
 //   - La curva de progreso sigue siendo cronologica y ahora usa sus propias
@@ -36,7 +45,7 @@ const estado = {
   usuario: null,
   miScore: null,
   perfil: null,
-  partidas: [],  // v0.9: TOP 10 por puntos (jugadores/{uid}/partidas)
+  partidas: [],  // v0.9: TOP 10 por puntos (scores/{uid}/partidas)
   curva: [],     // v0.9: ultimas 12 partidas por fecha (para la grafica)
   totalPartidas: null // v0.9: conteo exacto de TODAS tus partidas
 };
@@ -161,14 +170,15 @@ function escucharPerfil() {
   }, err => console.warn("Perfil:", err.message));
 }
 
-// v0.9: TOP 10 REAL. Unity (FirebaseGuardado) guarda TODAS las partidas en
-// jugadores/{uid}/partidas; aqui se leen las 10 MEJORES de todos los tiempos
+// v0.9.1: TOP 10 REAL. Unity (FirebaseManager v5) guarda TODAS las partidas
+// en scores/{uid}/partidas; aqui se leen las 10 MEJORES de todos los tiempos
 // ordenando por puntos (orden por un solo campo: no requiere indice compuesto).
+// ANTES se leia jugadores/{uid}/partidas y por eso nunca aparecia nada.
 function escucharPartidas() {
   if (!fb || !estado.usuario) { estado.partidas = []; return; }
   const { fsMod, db } = fb;
   const q = fsMod.query(
-    fsMod.collection(db, "jugadores", estado.usuario.uid, "partidas"),
+    fsMod.collection(db, "scores", estado.usuario.uid, "partidas"),
     fsMod.orderBy("puntos", "desc"),
     fsMod.limit(10)
   );
@@ -185,7 +195,7 @@ function escucharCurva() {
   if (!fb || !estado.usuario) { estado.curva = []; return; }
   const { fsMod, db } = fb;
   const q = fsMod.query(
-    fsMod.collection(db, "jugadores", estado.usuario.uid, "partidas"),
+    fsMod.collection(db, "scores", estado.usuario.uid, "partidas"),
     fsMod.orderBy("fecha", "desc"),
     fsMod.limit(12)
   );
@@ -201,7 +211,7 @@ async function contarPartidas() {
   if (!fb || !estado.usuario) { estado.totalPartidas = null; return; }
   try {
     const { fsMod, db } = fb;
-    const col = fsMod.collection(db, "jugadores", estado.usuario.uid, "partidas");
+    const col = fsMod.collection(db, "scores", estado.usuario.uid, "partidas");
     const cont = await fsMod.getCountFromServer(fsMod.query(col));
     estado.totalPartidas = cont.data().count;
     if (rutaActual() === "perfil") navegar();
@@ -671,7 +681,7 @@ const vistas = {
                <span class="pos" aria-hidden="true">${i + 1}</span>
                <span class="ptos"><b>${p.puntos ?? 0}</b> pts</span>
                <span class="panes">${p.panes ?? 0} panes</span>
-               <span class="niv">${p.nivel ?? ""}</span>
+               <span class="niv">${p.nivel ?? (p.completado ? "Ganada" : "")}</span>
                <span class="fec">${cuando}</span>
              </div>`;
            }).join("")}
