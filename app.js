@@ -1,20 +1,21 @@
 // ============================================================================
-//  Migajas - Josh y los Panes · PWA companera · app.js v0.9.1
+//  Migajas - Josh y los Panes · PWA companera · app.js v0.9
 //
-//  ARREGLO v0.9.1 (por eso el Top 10 nunca salia):
-//   - Las 3 consultas de partidas (Top 10, curva y conteo) leian
-//     jugadores/{uid}/partidas, pero Unity (FirebaseManager v5) guarda
-//     TODAS las partidas en scores/{uid}/partidas. Rutas distintas =
-//     0 partidas siempre. Ahora las tres leen scores/{uid}/partidas,
-//     que es donde Unity escribe de verdad.
-//   - En la lista del Top 10, si la partida tiene completado = true se
-//     muestra "Ganada" en la columna del nivel.
+//  NOVEDADES v1.0 (MURO DE LA COMUNIDAD, offline-first):
+//   - Vista #muro: feed de publicaciones (coleccion "posts") que se lee primero de
+//     IndexedDB y se mantiene en vivo con onSnapshot de Cloud Firestore.
+//   - Publicar SIN conexion: queda en la cola "sync-posts" con la insignia
+//     "Pendiente de red" y el Service Worker (service-worker.js) la envia con Background Sync.
+//   - Boton de recarga con animacion, buscador reactivo y modal de perfil
+//     (IndexedDB "perfil" -> registro "usuario_activo" + Firestore "perfiles").
+//   - Firestore con cache persistente: ranking y muro tambien se leen sin red.
+//   - La configuracion de Firebase vive ahora en js/firebase-config.js.
 //
-//  NOVEDADES v0.9 (guardado de TODAS las partidas + Top 10 con fecha):
+//  v0.9 (guardado de TODAS las partidas + Top 10 con fecha):
 //   - Tu perfil: ahora muestra tus 10 MEJORES partidas de todos los tiempos
 //     (ordenadas por puntos, con fecha, panes, nivel y medallas 1-2-3).
 //     Antes eran las ultimas 10; ahora es un Top 10 real: Unity guarda TODAS
-//     tus partidas y aqui se leen las mejores.
+//     tus partidas (jugadores/{uid}/partidas) y aqui se leen las mejores.
 //   - Conteo exacto de "partidas jugadas" con getCountFromServer (1 lectura;
 //     antes se mostraba maximo 10 por el limite de la consulta).
 //   - La curva de progreso sigue siendo cronologica y ahora usa sus propias
@@ -25,14 +26,7 @@
 //     nivel de peligro, podio del ranking, video opcional, FAQ en Acerca.)
 // ============================================================================
 
-const FIREBASE_CONFIG = {
-  apiKey: "AIzaSyCj9EFD35QoowMRU4qd9MPNnaew9LXS6Xw",
-  authDomain: "migajas-99d8b.firebaseapp.com",
-  projectId: "migajas-99d8b",
-  storageBucket: "migajas-99d8b.firebasestorage.app",
-  messagingSenderId: "625665267622",
-  appId: "1:625665267622:web:7bc11c4f4c2cdde8fbe167"
-};
+// FIREBASE_CONFIG viene de js/firebase-config.js (se carga antes que este archivo).
 const FIREBASE_LISTO = !FIREBASE_CONFIG.apiKey.startsWith("PEGA_");
 
 const estado = {
@@ -45,9 +39,12 @@ const estado = {
   usuario: null,
   miScore: null,
   perfil: null,
-  partidas: [],  // v0.9: TOP 10 por puntos (scores/{uid}/partidas)
+  partidas: [],  // v0.9: TOP 10 por puntos (jugadores/{uid}/partidas)
   curva: [],     // v0.9: ultimas 12 partidas por fecha (para la grafica)
-  totalPartidas: null // v0.9: conteo exacto de TODAS tus partidas
+  totalPartidas: null, // v0.9: conteo exacto de TODAS tus partidas
+  posts: [],          // v1.0: feed del muro (copia de IndexedDB)
+  busqueda: "",       // v1.0: texto del buscador del muro
+  perfilLocal: null   // v1.0: registro "usuario_activo" de IndexedDB
 };
 
 const MUNDOS = [
@@ -108,17 +105,31 @@ async function conectarFirebase() {
     ]);
     const app = appMod.initializeApp(FIREBASE_CONFIG);
     const auth = authMod.getAuth(app);
-    const db = fsMod.getFirestore(app);
+    // v1.0: Firestore con cache persistente: ranking, muro y perfil se siguen leyendo sin conexion.
+    let db;
+    try {
+      db = fsMod.initializeFirestore(app, {
+        localCache: fsMod.persistentLocalCache({ tabManager: fsMod.persistentMultipleTabManager() })
+      });
+    } catch (e) {
+      console.warn("Cache persistente no disponible:", e.message);
+      db = fsMod.getFirestore(app);
+    }
     fb = { appMod, authMod, fsMod, auth, db };
     authMod.onAuthStateChanged(auth, u => {
       estado.usuario = u;
       cargarMiScore();
+      adoptarPerfilTrasLogin();
       escucharPerfil();
       escucharPartidas();
       escucharCurva();
       navegar();
     });
     observarRanking();
+    escucharPosts();                       // v1.0: muro en tiempo real
+    await cargarPerfilLocal();
+    escucharPerfilRemoto();
+    subirPerfilPendiente();
   } catch (e) {
     console.warn("Firebase no disponible (¿sin conexión?):", e);
   }
@@ -170,15 +181,14 @@ function escucharPerfil() {
   }, err => console.warn("Perfil:", err.message));
 }
 
-// v0.9.1: TOP 10 REAL. Unity (FirebaseManager v5) guarda TODAS las partidas
-// en scores/{uid}/partidas; aqui se leen las 10 MEJORES de todos los tiempos
+// v0.9: TOP 10 REAL. Unity (FirebaseGuardado) guarda TODAS las partidas en
+// jugadores/{uid}/partidas; aqui se leen las 10 MEJORES de todos los tiempos
 // ordenando por puntos (orden por un solo campo: no requiere indice compuesto).
-// ANTES se leia jugadores/{uid}/partidas y por eso nunca aparecia nada.
 function escucharPartidas() {
   if (!fb || !estado.usuario) { estado.partidas = []; return; }
   const { fsMod, db } = fb;
   const q = fsMod.query(
-    fsMod.collection(db, "scores", estado.usuario.uid, "partidas"),
+    fsMod.collection(db, "jugadores", estado.usuario.uid, "partidas"),
     fsMod.orderBy("puntos", "desc"),
     fsMod.limit(10)
   );
@@ -195,7 +205,7 @@ function escucharCurva() {
   if (!fb || !estado.usuario) { estado.curva = []; return; }
   const { fsMod, db } = fb;
   const q = fsMod.query(
-    fsMod.collection(db, "scores", estado.usuario.uid, "partidas"),
+    fsMod.collection(db, "jugadores", estado.usuario.uid, "partidas"),
     fsMod.orderBy("fecha", "desc"),
     fsMod.limit(12)
   );
@@ -211,7 +221,7 @@ async function contarPartidas() {
   if (!fb || !estado.usuario) { estado.totalPartidas = null; return; }
   try {
     const { fsMod, db } = fb;
-    const col = fsMod.collection(db, "scores", estado.usuario.uid, "partidas");
+    const col = fsMod.collection(db, "jugadores", estado.usuario.uid, "partidas");
     const cont = await fsMod.getCountFromServer(fsMod.query(col));
     estado.totalPartidas = cont.data().count;
     if (rutaActual() === "perfil") navegar();
@@ -681,7 +691,7 @@ const vistas = {
                <span class="pos" aria-hidden="true">${i + 1}</span>
                <span class="ptos"><b>${p.puntos ?? 0}</b> pts</span>
                <span class="panes">${p.panes ?? 0} panes</span>
-               <span class="niv">${p.nivel ?? (p.completado ? "Ganada" : "")}</span>
+               <span class="niv">${p.nivel ?? ""}</span>
                <span class="fec">${cuando}</span>
              </div>`;
            }).join("")}
@@ -713,22 +723,491 @@ const vistas = {
       </div>`;
   },
 
+  muro: () => `
+    <h2>Muro de la comunidad</h2>
+    <p>Novedades, trucos y gritos de guerra de los panaderos de Morelia. Puedes publicar aunque no tengas internet: tu mensaje queda guardado en el dispositivo y se envía solo cuando regresa la red.</p>
+    <div class="muro-barra">
+      <button class="btn alt" id="btn-buscar" type="button" aria-expanded="false" aria-controls="barra-busqueda">${ICONO_LUPA} Buscar</button>
+      <button class="btn" id="btn-perfil-modal" type="button">${ICONO_USUARIO} Mi perfil</button>
+      <span id="estado-red" class="chip-red" role="status"></span>
+    </div>
+    <div id="barra-busqueda" class="busqueda" hidden>
+      <input type="search" id="input-busqueda" placeholder="Buscar por autor o mensaje…" autocomplete="off" aria-label="Buscar en el muro">
+      <button type="button" id="btn-limpiar-busqueda" aria-label="Limpiar búsqueda" hidden>&times;</button>
+    </div>
+    <p id="resultados" class="resultados" aria-live="polite"></p>
+    <div id="feed" class="feed"></div>`,
+
   acerca: () => `
     <h2>Acerca del juego</h2>
     <p>Josh y los Panes es un juego de plataformas 2D desarrollado en Unity, con niveles inspirados en lugares reales de Morelia, Michoacán: la Ciudad Industrial y el Centro Histórico.</p>
     <p>Esta página es la <b>PWA compañera</b> del juego: aquí consultas el ranking global, tu progreso y las novedades, incluso sin conexión. La misma información vive en la app de Android y en el juego, conectados por un login compartido en Firebase.</p>
     <h3>Tecnología</h3>
-    <div class="chips">${chip("Unity 2D")}${chip("PWA sin conexión")}${chip("App Android · Kotlin + Compose")}${chip("Firebase Auth y Firestore")}</div>
+    <div class="chips">${chip("Unity 2D")}${chip("PWA sin conexión")}${chip("Background Sync + IndexedDB")}${chip("App Android · Kotlin + Compose")}${chip("Firebase Auth y Firestore")}</div>
     <h3>Identidad</h3>
     <div class="duo">
       ${slot("Kamalon Games", "md banner", "img/logo_kamalon.webp")}
       ${slot("Ícono de la app", "md sprite", "img/icono_concha.png")}
     </div>
     ${seccionFAQ()}
-    <p class="version">Versión 0.9 · Hecho con cariño en Morelia, Michoacán</p>`
+    <p class="version">Versión 1.0 · Hecho con cariño en Morelia, Michoacán</p>`
 };
 
-const TITULOS = { inicio: "Inicio", juego: "El juego", ranking: "Ranking", progreso: "Mi progreso", perfil: "Tu perfil", acerca: "Acerca" };
+// ============================================================================
+//  v1.0 · MURO DE LA COMUNIDAD
+//  Semana 9  -> Background Sync + IndexedDB (cola "sync-posts")
+//  Semana 10 -> feed desde IndexedDB + Cloud Firestore en tiempo real (onSnapshot)
+//  Semana 11 -> publicaciones sin conexion con la insignia "Pendiente de red"
+//  App Shell -> boton de recarga, buscador reactivo y modal de perfil
+// ============================================================================
+const byId = id => document.getElementById(id);
+
+const ICONO_LUPA = `<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true" style="vertical-align:-3px"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></svg>`;
+const ICONO_USUARIO = `<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true" style="vertical-align:-3px"><circle cx="12" cy="8" r="4"/><path d="M4.5 20c.8-4 4-5.5 7.5-5.5s6.7 1.5 7.5 5.5"/></svg>`;
+const ICONO_RELOJ = `<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>`;
+
+// Evita que el texto de otras personas se interprete como HTML
+function esc(t) {
+  return String(t ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+// Para buscar sin importar mayusculas ni acentos ("panaderia" encuentra "Panadería")
+const norm = s => String(s ?? "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+const nuevoId = () => "p-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 7);
+
+function conTimeout(promesa, ms = 8000) {
+  return Promise.race([promesa, new Promise((_, rechazar) => setTimeout(() => rechazar(new Error("tiempo agotado")), ms))]);
+}
+
+let temporizadorToast = null;
+function toast(mensaje) {
+  const t = byId("toast");
+  if (!t) return;
+  t.textContent = mensaje;
+  t.hidden = false;
+  clearTimeout(temporizadorToast);
+  temporizadorToast = setTimeout(() => { t.hidden = true; }, 3800);
+}
+
+function textoFecha(iso) {
+  const d = new Date(iso);
+  if (isNaN(d)) return "";
+  const hora = d.toLocaleTimeString("es-MX", { hour: "2-digit", minute: "2-digit", hour12: false });
+  if (d.toDateString() === new Date().toDateString()) return hora;
+  return d.toLocaleDateString("es-MX", { day: "numeric", month: "short" }) + ", " + hora;
+}
+
+// ---------------------------------------------------------------- feed (IndexedDB -> pantalla)
+async function cargarPostsLocales() {
+  try {
+    const lista = await obtenerPosts();
+    lista.sort((a, b) => new Date(b.fecha) - new Date(a.fecha));
+    estado.posts = lista;
+  } catch (e) {
+    console.warn("IndexedDB no disponible:", e);
+    estado.posts = [];
+  }
+}
+
+function tarjetaPost(p) {
+  const pendiente = p.pendiente
+    ? `<span class="badge-pend" title="Se enviará cuando regrese internet">${ICONO_RELOJ}Pendiente de red</span>`
+    : "";
+  return `<article class="card post${p.recien ? " nuevo" : ""}" data-id="${esc(p.id)}">
+    ${avatar(p.autor, "grande")}
+    <div class="post-cuerpo">
+      <div class="post-cab">
+        <b class="post-autor">${esc(p.autor)}</b>
+        <time class="post-hora" datetime="${esc(p.fecha)}">${esc(textoFecha(p.fecha))}</time>
+        ${pendiente}
+      </div>
+      <p class="post-texto">${esc(p.contenido)}</p>
+    </div>
+  </article>`;
+}
+
+// Dibuja (o filtra) el feed. Se llama al teclear en el buscador: no recarga la pantalla completa.
+function pintarFeed() {
+  const cont = byId("feed");
+  if (!cont) return;
+  const consulta = norm(estado.busqueda.trim());
+  const lista = consulta
+    ? estado.posts.filter(p => norm(p.autor + " " + p.contenido).includes(consulta))
+    : estado.posts;
+
+  const res = byId("resultados");
+  if (res) {
+    res.textContent = consulta
+      ? (lista.length === 1 ? "1 resultado" : lista.length + " resultados") + " para “" + estado.busqueda.trim() + "”"
+      : "";
+  }
+
+  if (!estado.posts.length) {
+    cont.innerHTML = `<p class="nota feed-vacio">Aún no hay publicaciones. Toca el botón dorado y sé el primero en escribir en el muro.</p>`;
+  } else if (!lista.length) {
+    cont.innerHTML = `<p class="nota feed-vacio">Nada coincide con tu búsqueda. Prueba con otro nombre o palabra.</p>`;
+  } else {
+    cont.innerHTML = lista.map(tarjetaPost).join("");
+  }
+  estado.posts.forEach(p => { delete p.recien; });
+  actualizarChipRed();
+}
+
+async function actualizarChipRed() {
+  const chip = byId("estado-red");
+  if (!chip) return;
+  let n = 0;
+  try { n = await contarColaSync(); } catch (_) { /* sin IndexedDB */ }
+  const enLinea = navigator.onLine;
+  chip.classList.toggle("sin-red", !enLinea);
+  chip.textContent = (enLinea ? "En línea" : "Sin conexión") + (n ? " · " + n + (n === 1 ? " pendiente" : " pendientes") : "");
+}
+
+// ---------------------------------------------------------------- Firestore -> IndexedDB (onSnapshot)
+async function aplicarPostsDeFirestore(docs) {
+  const cambios = [];
+  for (const d of docs) {
+    // Nuestras propias escrituras aun sin confirmar las maneja publicarPost()
+    if (d.metadata && d.metadata.hasPendingWrites) continue;
+    const v = d.data();
+    const f = v.fecha && v.fecha.toDate ? v.fecha.toDate() : new Date();
+    cambios.push({ id: d.id, autor: v.autor ?? "Anónimo", contenido: v.contenido ?? "", fecha: f.toISOString(), pendiente: false });
+    await quitarDeColaSync(d.id);   // si estaba en la cola offline, ya llego a la nube
+  }
+  if (cambios.length) await guardarPosts(cambios);
+  await cargarPostsLocales();
+  if (rutaActual() === "muro") pintarFeed();
+}
+
+function consultaPosts() {
+  const { fsMod, db } = fb;
+  return fsMod.query(fsMod.collection(db, "posts"), fsMod.orderBy("fecha", "desc"), fsMod.limit(50));
+}
+
+let desuscribirPosts = null;
+function escucharPosts() {
+  if (!fb || desuscribirPosts) return;
+  desuscribirPosts = fb.fsMod.onSnapshot(consultaPosts(), async snap => {
+    try {
+      const vigentes = [];
+      for (const cambio of snap.docChanges()) {
+        if (cambio.type === "removed") {
+          await eliminarPost(cambio.doc.id);
+          await quitarDeColaSync(cambio.doc.id);
+        } else {
+          vigentes.push(cambio.doc);
+        }
+      }
+      await aplicarPostsDeFirestore(vigentes);
+    } catch (e) { console.warn("Posts:", e); }
+  }, err => console.warn("Posts:", err.message));
+}
+
+async function traerPostsDelServidor() {
+  const snap = await conTimeout(fb.fsMod.getDocsFromServer(consultaPosts()), 8000);
+  await aplicarPostsDeFirestore(snap.docs);
+}
+
+// ---------------------------------------------------------------- publicar (con o sin red)
+async function publicarPost(autor, contenido) {
+  const post = {
+    id: nuevoId(),
+    autor: autor.trim().slice(0, 18),
+    contenido: contenido.trim().slice(0, 280),
+    fecha: new Date().toISOString(),
+    pendiente: true
+  };
+
+  // 1) SIEMPRE se guarda primero en IndexedDB: 'posts' (feed) y 'sync-posts' (cola)
+  await guardarPost(post);
+  await guardarEnColaSync(post);
+  await cargarPostsLocales();
+  const visible = estado.posts.find(p => p.id === post.id);
+  if (visible) visible.recien = true;
+  if (rutaActual() === "muro") pintarFeed();
+
+  // 2) Con red, intenta publicarla directo en Firestore
+  if (navigator.onLine && fb) {
+    try {
+      const { fsMod, db } = fb;
+      await conTimeout(fsMod.setDoc(fsMod.doc(db, "posts", post.id), {
+        autor: post.autor,
+        contenido: post.contenido,
+        fecha: fsMod.Timestamp.fromDate(new Date(post.fecha))
+      }), 8000);
+      await quitarDeColaSync(post.id);
+      await guardarPost({ ...post, pendiente: false });
+      await cargarPostsLocales();
+      if (rutaActual() === "muro") pintarFeed();
+      toast("Publicado en el muro ✓");
+      return "enviado";
+    } catch (e) {
+      console.warn("[App] No se pudo publicar ahora; queda en la cola sync-posts:", e.message);
+    }
+  }
+
+  // 3) Sin red: queda en 'sync-posts' y se registra la tarea de Background Sync
+  await pedirSync();
+  toast("Sin conexión: tu publicación quedó en la cola y se enviará sola.");
+  return "en-cola";
+}
+
+// Registra la tarea de Background Sync (o, si el navegador no la tiene, le pide al SW vaciar la cola)
+async function pedirSync() {
+  if (!("serviceWorker" in navigator)) return false;
+  try {
+    const registro = await navigator.serviceWorker.ready;
+    if ("SyncManager" in window) {
+      await registro.sync.register("sync-firebase-posts");
+      console.log("[App] Background Sync registrado: sync-firebase-posts");
+      return true;
+    }
+    // Safari / Firefox: no existe SyncManager; el SW vacia la cola cuando se lo pedimos
+    if (registro.active) registro.active.postMessage({ tipo: "vaciar-cola" });
+  } catch (e) {
+    console.warn("[App] No se pudo registrar la sincronización:", e.message);
+  }
+  return false;
+}
+
+// ---------------------------------------------------------------- boton de recarga del encabezado
+async function recargarTodo() {
+  const btn = byId("btn-recargar");
+  if (!btn || btn.disabled) return;
+  btn.disabled = true;
+  btn.classList.add("girando");
+  btn.setAttribute("aria-busy", "true");
+  const inicio = Date.now();
+  let mensaje = "Contenido actualizado ✓";
+
+  try {
+    await cargarPostsLocales();
+    if (navigator.onLine) {
+      await pedirSync();                          // vacia la cola de publicaciones pendientes
+      if (fb) await traerPostsDelServidor();      // trae lo ultimo de Firestore
+    } else {
+      mensaje = "Sin conexión: mostrando la copia guardada.";
+    }
+  } catch (e) {
+    console.warn("Recarga:", e.message || e);
+    mensaje = "No se pudo actualizar todo. Intenta de nuevo.";
+  }
+
+  // la animacion dura al menos un instante para que se note
+  await new Promise(r => setTimeout(r, Math.max(0, 800 - (Date.now() - inicio))));
+  if (rutaActual() === "muro") pintarFeed(); else navegar();
+  btn.classList.remove("girando");
+  btn.removeAttribute("aria-busy");
+  btn.disabled = false;
+  toast(mensaje);
+}
+
+// ---------------------------------------------------------------- perfil (IndexedDB "perfil" + Firestore "perfiles")
+async function cargarPerfilLocal() {
+  try { estado.perfilLocal = (await obtenerPerfil()) || null; } catch (_) { estado.perfilLocal = null; }
+}
+
+async function guardarPerfilLocal(datos) {
+  const previo = estado.perfilLocal || (await obtenerPerfil()) || {};
+  const docId = estado.usuario
+    ? estado.usuario.uid
+    : (previo.docId && previo.docId.startsWith("anon-") ? previo.docId : "anon-" + Math.random().toString(36).slice(2, 12));
+  const registro = { id: "usuario_activo", docId, ...datos, actualizado: new Date().toISOString(), sincronizado: false };
+  await guardarPerfil(registro);
+  estado.perfilLocal = registro;
+  return registro;
+}
+
+// Sube el perfil a Firestore. Sin red, la promesa queda esperando y se completa al volver internet.
+async function subirPerfil(registro) {
+  if (!fb) return false;     // se reintenta cuando Firebase conecta
+  const { fsMod, db } = fb;
+  await fsMod.setDoc(fsMod.doc(db, "perfiles", registro.docId), {
+    nombre: registro.nombre,
+    panFavorito: registro.panFavorito || "",
+    bio: registro.bio || "",
+    actualizado: fsMod.serverTimestamp()
+  }, { merge: true });
+  const actual = await obtenerPerfil();
+  if (actual && actual.actualizado === registro.actualizado) {
+    actual.sincronizado = true;
+    await guardarPerfil(actual);
+    estado.perfilLocal = actual;
+  }
+  return true;
+}
+
+async function subirPerfilPendiente() {
+  const p = await obtenerPerfil();
+  if (p && !p.sincronizado) {
+    estado.perfilLocal = p;
+    subirPerfil(p).catch(e => console.warn("Perfil:", e.message));
+  }
+}
+
+// Si alguien con perfil de invitado inicia sesion, su perfil pasa a llamarse con su uid
+async function adoptarPerfilTrasLogin() {
+  if (!estado.usuario) return;
+  await cargarPerfilLocal();
+  const p = estado.perfilLocal;
+  if (p && p.docId !== estado.usuario.uid) {
+    const movido = { ...p, docId: estado.usuario.uid, sincronizado: false };
+    await guardarPerfil(movido);
+    estado.perfilLocal = movido;
+    subirPerfil(movido).catch(e => console.warn("Perfil:", e.message));
+  }
+  escucharPerfilRemoto();
+}
+
+let desuscribirPerfil = null, perfilRemotoId = null;
+function escucharPerfilRemoto() {
+  if (!fb) return;
+  const id = estado.usuario ? estado.usuario.uid : (estado.perfilLocal && estado.perfilLocal.docId);
+  if (!id || id === perfilRemotoId) return;
+  if (desuscribirPerfil) desuscribirPerfil();
+  perfilRemotoId = id;
+  const { fsMod, db } = fb;
+  desuscribirPerfil = fsMod.onSnapshot(fsMod.doc(db, "perfiles", id), async s => {
+    if (!s.exists() || s.metadata.hasPendingWrites) return;
+    const local = await obtenerPerfil();
+    if (local && !local.sincronizado) return;      // lo local que aun no sube tiene prioridad
+    const d = s.data();
+    const registro = {
+      id: "usuario_activo", docId: id,
+      nombre: d.nombre ?? "", panFavorito: d.panFavorito ?? "", bio: d.bio ?? "",
+      actualizado: d.actualizado && d.actualizado.toDate ? d.actualizado.toDate().toISOString() : new Date().toISOString(),
+      sincronizado: true
+    };
+    await guardarPerfil(registro);
+    estado.perfilLocal = registro;
+  }, err => console.warn("Perfiles:", err.message));
+}
+
+function refrescarEstadoPerfil() {
+  const el = byId("perfil-estado");
+  if (!el) return;
+  const p = estado.perfilLocal;
+  el.classList.toggle("ok", !!(p && p.sincronizado));
+  el.textContent = !p ? "" : p.sincronizado
+    ? "✓ Sincronizado con la nube"
+    : "Guardado en este dispositivo · pendiente de subir a la nube";
+}
+
+const nombrePredeterminado = () =>
+  (estado.perfilLocal && estado.perfilLocal.nombre) || nombreJugadorActual() || "";
+
+function abrirModalPost() {
+  const campo = byId("input-autor");
+  if (!campo.value) campo.value = nombrePredeterminado();
+  const dlg = byId("modal-post");
+  if (!dlg.open) dlg.showModal();
+  (campo.value ? byId("input-mensaje") : campo).focus();
+}
+
+async function abrirModalPerfil() {
+  await cargarPerfilLocal();
+  const p = estado.perfilLocal || {};
+  byId("perfil-nombre").value = p.nombre || nombreJugadorActual() || "";
+  byId("perfil-pan").value = p.panFavorito || "";
+  byId("perfil-bio").value = p.bio || "";
+  refrescarEstadoPerfil();
+  const dlg = byId("modal-perfil");
+  if (!dlg.open) dlg.showModal();
+}
+
+// ---------------------------------------------------------------- eventos de la vista #muro
+function conectarMuro() {
+  const barra = byId("barra-busqueda"), entrada = byId("input-busqueda");
+  const btnBuscar = byId("btn-buscar"), limpiar = byId("btn-limpiar-busqueda");
+
+  if (estado.busqueda) { barra.hidden = false; entrada.value = estado.busqueda; btnBuscar.setAttribute("aria-expanded", "true"); }
+  limpiar.hidden = !estado.busqueda;
+
+  btnBuscar.onclick = () => {
+    const abrir = barra.hidden;
+    barra.hidden = !abrir;
+    btnBuscar.setAttribute("aria-expanded", String(abrir));
+    if (abrir) entrada.focus();
+    else { entrada.value = ""; estado.busqueda = ""; limpiar.hidden = true; pintarFeed(); }
+  };
+  // filtrado reactivo: en cada tecla
+  entrada.oninput = () => { estado.busqueda = entrada.value; limpiar.hidden = !entrada.value; pintarFeed(); };
+  limpiar.onclick = () => { entrada.value = ""; estado.busqueda = ""; limpiar.hidden = true; pintarFeed(); entrada.focus(); };
+  byId("btn-perfil-modal").onclick = abrirModalPerfil;
+
+  pintarFeed();                                   // lo que ya hay en memoria, al instante
+  cargarPostsLocales().then(() => { if (rutaActual() === "muro") pintarFeed(); });   // y lo de IndexedDB
+}
+
+// Cosas fijas del App Shell (boton flotante, modales, recarga, mensajes del Service Worker)
+function actualizarShell(ruta) {
+  const fab = byId("btn-nuevo-post");
+  if (fab) fab.hidden = ruta !== "muro";
+}
+
+function iniciarShell() {
+  byId("btn-recargar").onclick = recargarTodo;
+  byId("btn-nuevo-post").onclick = abrirModalPost;
+
+  document.querySelectorAll("dialog.modal [data-cerrar]").forEach(b => { b.onclick = () => b.closest("dialog").close(); });
+  document.querySelectorAll("dialog.modal").forEach(d => d.addEventListener("click", ev => { if (ev.target === d) d.close(); }));
+
+  // publicar
+  const mensaje = byId("input-mensaje"), contador = byId("contador-mensaje");
+  mensaje.addEventListener("input", () => { contador.textContent = mensaje.value.length + " / 280"; });
+  byId("form-post").addEventListener("submit", async ev => {
+    ev.preventDefault();
+    const autor = byId("input-autor").value, texto = mensaje.value;
+    if (!autor.trim() || !texto.trim()) return;
+    const btn = byId("btn-publicar");
+    btn.disabled = true;
+    try {
+      byId("modal-post").close();
+      mensaje.value = ""; contador.textContent = "0 / 280";
+      await publicarPost(autor, texto);
+    } catch (e) {
+      console.error("Publicar:", e);
+      toast("No se pudo guardar la publicación en este dispositivo.");
+    } finally { btn.disabled = false; }
+  });
+
+  // guardar perfil
+  byId("form-perfil").addEventListener("submit", async ev => {
+    ev.preventDefault();
+    const nombre = byId("perfil-nombre").value.trim();
+    if (!nombre) return;
+    const registro = await guardarPerfilLocal({
+      nombre, panFavorito: byId("perfil-pan").value, bio: byId("perfil-bio").value.trim()
+    });
+    refrescarEstadoPerfil();
+    byId("modal-perfil").close();
+    toast(navigator.onLine ? "Perfil guardado ✓" : "Perfil guardado en tu dispositivo; se subirá al volver la red.");
+    escucharPerfilRemoto();
+    subirPerfil(registro).then(refrescarEstadoPerfil).catch(e => console.warn("Perfil:", e.message));
+  });
+
+  // el Service Worker avisa cuando termina de vaciar la cola
+  if ("serviceWorker" in navigator) {
+    navigator.serviceWorker.addEventListener("message", async ev => {
+      if (ev.data && ev.data.tipo === "sync-completo") {
+        await cargarPostsLocales();
+        if (rutaActual() === "muro") pintarFeed();
+        toast(ev.data.enviados === 1 ? "Se envió 1 publicación pendiente ✓" : "Se enviaron " + ev.data.enviados + " publicaciones pendientes ✓");
+      }
+    });
+  }
+
+  window.addEventListener("online", () => { actualizarChipRed(); pedirSync(); });
+  window.addEventListener("offline", () => { actualizarChipRed(); });
+
+  // datos locales al arrancar (el feed se ve aunque no haya internet)
+  cargarPostsLocales().then(() => { if (rutaActual() === "muro") pintarFeed(); });
+  cargarPerfilLocal();
+  // si quedo algo en la cola de una sesion anterior y ya hay red, se vacia
+  contarColaSync().then(n => { if (n && navigator.onLine) pedirSync(); }).catch(() => {});
+}
+
+
+const TITULOS = { inicio: "Inicio", juego: "El juego", ranking: "Ranking", muro: "Muro", progreso: "Mi progreso", perfil: "Tu perfil", acerca: "Acerca" };
 const rutaActual = () => location.hash.slice(1) in vistas ? location.hash.slice(1) : "inicio";
 
 function navegar() {
@@ -744,12 +1223,14 @@ function navegar() {
   document.title = "Migajas · " + TITULOS[ruta];
   conectarEventos(ruta);
   conectarInstalar();
+  actualizarShell(ruta);
   if (ruta === "juego") montarVideo();
   // pintar la grafica de progreso si esta pantalla la trae
   if (["perfil", "progreso"].includes(ruta)) dibujarGrafica("grafica-progreso");
 }
 
 function conectarEventos(ruta) {
+  if (ruta === "muro") conectarMuro();
   if (ruta === "perfil") {
     const form = document.getElementById("form-login");
     if (form) {
@@ -838,4 +1319,4 @@ function conectarInstalar() {
 const aviso = () => (document.getElementById("net").hidden = navigator.onLine);
 window.addEventListener("online", aviso); window.addEventListener("offline", aviso);
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("service-worker.js");
-aviso(); navegar(); conectarFirebase();
+iniciarShell(); aviso(); navegar(); conectarFirebase();

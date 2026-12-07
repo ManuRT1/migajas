@@ -196,3 +196,79 @@ main{max-width:52rem;margin:0 auto;padding:1.6rem 1.2rem}
 }
 @keyframes hornea{from{transform:scale(.9);opacity:0}}
 @keyframes crece{from{transform:scaleX(0)}}
+
+/* =====================================================================
+   v1.0 · MURO DE LA COMUNIDAD (feed, busqueda, modales, recarga, FAB)
+   ===================================================================== */
+
+/* boton de recarga del encabezado */
+.icono-btn{display:inline-flex;align-items:center;justify-content:center;width:2.5rem;height:2.5rem;border:0;border-radius:50%;background:transparent;color:var(--masa);cursor:pointer;flex:none;transition:background .15s}
+.icono-btn:hover{background:rgba(255,243,224,.18)}
+.icono-btn:focus-visible{outline:3px solid var(--horneado);outline-offset:2px}
+.icono-btn:disabled{cursor:progress}
+.icono-btn.girando{opacity:.7}
+@keyframes gira{to{transform:rotate(360deg)}}
+
+/* barra de acciones del muro */
+.muro-barra{display:flex;flex-wrap:wrap;align-items:center;gap:.6rem;margin:1rem 0 .4rem}
+.muro-barra .btn{padding:.5rem 1rem;font-size:.95rem}
+.chip-red{margin-left:auto;display:inline-flex;align-items:center;gap:.4rem;border:1.5px solid var(--corteza);border-radius:2rem;padding:.2rem .75rem;font-size:.82rem;font-weight:600;color:var(--corteza);background:rgba(139,90,43,.06)}
+.chip-red::before{content:"";width:.55rem;height:.55rem;border-radius:50%;background:#2e7d32}
+.chip-red.sin-red{border-color:#c0492b;color:#a33327;background:rgba(192,73,43,.08)}
+.chip-red.sin-red::before{background:#c0492b}
+
+/* buscador */
+.busqueda{position:relative;margin:.5rem 0}
+.busqueda input{width:100%;box-sizing:border-box;border:2px solid var(--borde);border-radius:.7rem;padding:.65rem 2.6rem .65rem .9rem;font:1rem system-ui;background:#fff;color:var(--choco)}
+.busqueda input:focus{outline:3px solid var(--horneado);border-color:var(--corteza)}
+.busqueda button{position:absolute;right:.35rem;top:50%;transform:translateY(-50%);border:0;background:none;color:var(--corteza);font-size:1.5rem;line-height:1;cursor:pointer;padding:.2rem .55rem}
+.resultados{font-size:.9rem;color:var(--corteza);margin:.2rem 0 .2rem;min-height:1.2rem}
+
+/* tarjetas del feed */
+.feed{margin-top:.4rem}
+.post{display:flex;gap:.85rem;align-items:flex-start}
+.post-cuerpo{min-width:0;flex:1}
+.post-cab{display:flex;flex-wrap:wrap;align-items:baseline;gap:.15rem .6rem}
+.post-autor{font-family:Georgia,"Times New Roman",serif;font-size:1.08rem}
+.post-hora{font-size:.82rem;color:var(--corteza);opacity:.85}
+.post-texto{margin:.35rem 0 0;white-space:pre-wrap;overflow-wrap:anywhere}
+.badge-pend{display:inline-flex;align-items:center;gap:.3rem;border:1.5px solid #c0492b;border-radius:2rem;padding:.02rem .6rem;font-size:.72rem;font-weight:700;letter-spacing:.02em;color:#a33327;background:rgba(192,73,43,.1)}
+.feed-vacio{text-align:center;padding:1.6rem 1rem}
+
+/* boton flotante (FAB) */
+.fab{position:fixed;right:1.1rem;bottom:1.3rem;width:3.6rem;height:3.6rem;border:0;border-radius:50%;background:var(--horneado);color:var(--choco);display:flex;align-items:center;justify-content:center;cursor:pointer;z-index:15;box-shadow:0 4px 0 var(--sombra),0 8px 18px rgba(78,47,26,.3);transition:transform .12s}
+.fab[hidden]{display:none}
+.fab:hover{transform:translateY(-2px)}
+.fab:active{transform:translateY(2px);box-shadow:0 1px 0 var(--sombra)}
+.fab:focus-visible{outline:3px solid var(--choco);outline-offset:3px}
+.net:not([hidden]) ~ .fab{bottom:4rem}
+
+/* modales (<dialog>) */
+dialog.modal{border:2px solid var(--borde);border-radius:1rem;background:var(--blanco);color:var(--choco);padding:0;width:calc(100% - 2rem);max-width:26rem;box-shadow:0 18px 50px rgba(78,47,26,.4)}
+dialog.modal::backdrop{background:rgba(78,47,26,.55)}
+.modal-cuerpo{position:relative;display:flex;flex-direction:column;gap:.35rem;padding:1.3rem 1.3rem 1.2rem}
+.modal-cerrar{position:absolute;top:.5rem;right:.6rem;border:0;background:none;font-size:1.7rem;line-height:1;color:var(--corteza);cursor:pointer;padding:.2rem .5rem}
+h3.modal-titulo{font-family:Georgia,"Times New Roman",serif;font-size:1.35rem;text-transform:none;letter-spacing:0;border:0;margin:0 1.8rem .1rem 0;padding:0;color:var(--choco)}
+.modal-sub{margin:0 0 .4rem;font-size:.9rem;opacity:.8}
+.modal-cuerpo label{font-weight:600;font-size:.92rem;margin-top:.4rem}
+.modal-cuerpo input,.modal-cuerpo textarea,.modal-cuerpo select{border:2px solid var(--borde);border-radius:.6rem;padding:.6rem .75rem;font:1rem system-ui;background:#fff;color:var(--choco);width:100%;box-sizing:border-box}
+.modal-cuerpo textarea{resize:vertical;min-height:4.5rem}
+.modal-cuerpo input:focus,.modal-cuerpo textarea:focus,.modal-cuerpo select:focus{outline:3px solid var(--horneado);border-color:var(--corteza)}
+.contador{align-self:flex-end;opacity:.7;font-size:.8rem}
+.perfil-estado{font-size:.88rem;margin:.4rem 0 0;color:var(--corteza);font-weight:600;min-height:1.3rem}
+.perfil-estado.ok{color:#2e7d32}
+.modal-cuerpo .acciones{margin-top:.8rem}
+
+/* aviso breve (toast) */
+.toast{position:fixed;left:50%;bottom:5.6rem;transform:translateX(-50%);max-width:min(92vw,28rem);margin:0;padding:.65rem 1.1rem;border-radius:.8rem;background:var(--choco);color:var(--masa);font-size:.95rem;text-align:center;z-index:30;box-shadow:0 6px 18px rgba(78,47,26,.35)}
+.toast[hidden]{display:none}
+
+@media(max-width:34rem){
+  .top{position:sticky}
+  .icono-btn{position:absolute;right:.55rem;top:.5rem}
+  .chip-red{margin-left:0}
+}
+@media(prefers-reduced-motion:no-preference){
+  .icono-btn.girando svg{animation:gira .9s linear infinite}
+  .post.nuevo{animation:hornea .5s ease-out}
+}

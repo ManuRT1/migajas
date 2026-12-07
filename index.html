@@ -23,17 +23,75 @@
     <a href="#inicio">Inicio</a>
     <a href="#juego">El juego</a>
     <a href="#ranking">Ranking</a>
+    <a href="#muro">Muro</a>
     <a href="#progreso">Mi progreso</a>
     <a href="#perfil">Perfil</a>
     <a href="#acerca">Acerca</a>
   </nav>
+  <button id="btn-recargar" class="icono-btn" type="button" title="Recargar y sincronizar" aria-label="Recargar y sincronizar">
+    <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11.5A8 8 0 0 0 5.6 7.2L4 9"/><path d="M4 4.5V9h4.5"/><path d="M4 12.5a8 8 0 0 0 14.4 4.3L20 15"/><path d="M20 19.5V15h-4.5"/></svg>
+  </button>
 </header>
 <main id="view" tabindex="-1"></main>
 <footer class="pie">
-  <p><b>Migajas</b> · v0.9 · Hecho con cariño en Morelia, Michoacán</p>
+  <p><b>Migajas</b> · v1.0 · Hecho con cariño en Morelia, Michoacán</p>
   <p>PWA compañera del juego: ranking global, progreso de jugadores y la historia de Josh.</p>
 </footer>
 <p id="net" class="net" hidden>Sin conexión: estás viendo la copia guardada.</p>
+
+<!-- v1.0 · Boton flotante para publicar en el muro (solo se ve en #muro) -->
+<button id="btn-nuevo-post" class="fab" type="button" hidden aria-label="Nueva publicación" title="Nueva publicación">
+  <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+</button>
+
+<!-- v1.0 · Modal: nueva publicacion (funciona con o sin conexion) -->
+<dialog id="modal-post" class="modal" aria-labelledby="titulo-modal-post">
+  <form id="form-post" method="dialog" class="modal-cuerpo">
+    <button type="button" class="modal-cerrar" data-cerrar aria-label="Cerrar">&times;</button>
+    <h3 id="titulo-modal-post" class="modal-titulo">Nueva publicación</h3>
+    <p class="modal-sub">Comparte algo con los panaderos. Si no hay internet, se guarda y se envía sola al volver la red.</p>
+    <label for="input-autor">Tu nombre</label>
+    <input type="text" id="input-autor" maxlength="18" required placeholder="Ej. JoshDeLaCuadra" autocomplete="nickname">
+    <label for="input-mensaje">Mensaje</label>
+    <textarea id="input-mensaje" rows="4" maxlength="280" required placeholder="¿Cuántos panes llevas hoy?"></textarea>
+    <small id="contador-mensaje" class="contador">0 / 280</small>
+    <div class="acciones">
+      <button type="submit" class="btn alt" id="btn-publicar">Publicar</button>
+      <button type="button" class="btn" data-cerrar>Cancelar</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- v1.0 · Modal: perfil (se guarda en IndexedDB "perfil" y en Firestore "perfiles") -->
+<dialog id="modal-perfil" class="modal" aria-labelledby="titulo-modal-perfil">
+  <form id="form-perfil" method="dialog" class="modal-cuerpo">
+    <button type="button" class="modal-cerrar" data-cerrar aria-label="Cerrar">&times;</button>
+    <h3 id="titulo-modal-perfil" class="modal-titulo">Mi perfil de panadero</h3>
+    <p class="modal-sub">Tus datos se guardan en este dispositivo y en la nube.</p>
+    <label for="perfil-nombre">Nombre</label>
+    <input type="text" id="perfil-nombre" maxlength="18" required placeholder="Ej. JoshDeLaCuadra" autocomplete="nickname">
+    <label for="perfil-pan">Pan favorito</label>
+    <select id="perfil-pan">
+      <option value="">Elige uno…</option>
+      <option>Concha</option><option>Cuernito</option><option>Oreja</option>
+      <option>Bolillo</option><option>Empanada</option><option>Polvorón</option><option>Otro</option>
+    </select>
+    <label for="perfil-bio">Sobre mí</label>
+    <textarea id="perfil-bio" rows="3" maxlength="80" placeholder="Una frase corta (máx. 80)"></textarea>
+    <p id="perfil-estado" class="perfil-estado" aria-live="polite"></p>
+    <div class="acciones">
+      <button type="submit" class="btn alt" id="btn-guardar-perfil">Guardar perfil</button>
+      <button type="button" class="btn" data-cerrar>Cancelar</button>
+    </div>
+  </form>
+</dialog>
+
+<p id="toast" class="toast" role="status" aria-live="polite" hidden></p>
+
+<!-- Orden importa: idb -> credenciales -> IndexedDB -> logica de la app -->
+<script src="js/idb.js"></script>
+<script src="js/firebase-config.js"></script>
+<script src="js/db.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
