@@ -44,7 +44,13 @@ const estado = {
   totalPartidas: null, // v0.9: conteo exacto de TODAS tus partidas
   posts: [],          // v1.0: feed del muro (copia de IndexedDB)
   busqueda: "",       // v1.0: texto del buscador del muro
-  perfilLocal: null   // v1.0: registro "usuario_activo" de IndexedDB
+  perfilLocal: null,  // v1.0: registro "usuario_activo" de IndexedDB
+  miPuesto: null,     // v1.1: tu puesto real en el ranking (aunque no estes en el top)
+  rankingEn: 0,       // v1.1: cuando llego la ultima actualizacion del ranking
+  rankingDeCache: false, // v1.1: true = el ranking viene de la copia guardada (sin red)
+  cambiosRanking: null,  // v1.1: quien subio / sumo puntos / es nuevo (destellos)
+  cambiosEn: 0,
+  rkAnimado: false    // v1.1: la animacion de entrada del ranking ya corrio
 };
 
 const MUNDOS = [
@@ -140,10 +146,12 @@ function observarRanking() {
   const q = fsMod.query(
     fsMod.collection(db, "scores"),
     fsMod.orderBy("puntos", "desc"),
-    fsMod.limit(20)
+    fsMod.limit(20)          // se leen 20 para calcular tu puesto; la pantalla muestra el Top 10
   );
-  fsMod.onSnapshot(q, snap => {
-    estado.ranking = snap.docs.map(d => {
+  let ultimaFirma = "";
+  // includeMetadataChanges: avisa cuando pasa de "copia guardada" a "datos en vivo"
+  fsMod.onSnapshot(q, { includeMetadataChanges: true }, snap => {
+    const nuevo = snap.docs.map(d => {
       const v = d.data();
       return {
         uid: d.id,
@@ -154,9 +162,52 @@ function observarRanking() {
         fecha: v.fecha ?? null
       };
     });
+    const deCache = snap.metadata.fromCache;
+    if (!deCache) estado.rankingEn = Date.now();
+    const firma = JSON.stringify(nuevo.map(j => [j.uid, j.puntos, j.nombre])) + "|" + deCache;
+    if (firma === ultimaFirma) { actualizarHace(); return; }   // nada cambio: no se redibuja
+    ultimaFirma = firma;
+
+    detectarCambiosRanking(estado.ranking, nuevo);
+    estado.ranking = nuevo;
+    estado.rankingDeCache = deCache;
     estado.fuente = "firebase";
+    calcularMiPuesto();
     if (rutaActual() === "ranking") navegar();
   }, err => console.warn("Ranking:", err.message));
+}
+
+// v1.1: compara el Top 10 anterior con el nuevo para destacar quien subio, sumo puntos o es nuevo
+function detectarCambiosRanking(previo, actual) {
+  if (estado.fuente !== "firebase" || !previo.length) return;   // primera carga: sin destellos
+  const antes = new Map(previo.slice(0, 10).map((j, i) => [j.uid, { pos: i, pts: j.puntos }]));
+  const cambios = new Map();
+  actual.slice(0, 10).forEach((j, i) => {
+    const a = antes.get(j.uid);
+    if (!a) cambios.set(j.uid, { tipo: "nuevo" });
+    else if (j.puntos > a.pts) cambios.set(j.uid, { tipo: "pts", delta: j.puntos - a.pts, sube: Math.max(0, a.pos - i) });
+    else if (i < a.pos) cambios.set(j.uid, { tipo: "sube", sube: a.pos - i });
+  });
+  if (cambios.size) { estado.cambiosRanking = cambios; estado.cambiosEn = Date.now(); }
+}
+
+// v1.1: tu puesto real. Si estas en el Top 20 sale de la lista; si no, se cuenta
+// cuantos jugadores tienen mas puntos que tu (1 lectura, sin descargar documentos).
+async function calcularMiPuesto() {
+  const anterior = estado.miPuesto;
+  if (!fb || !estado.usuario || !estado.miScore) { estado.miPuesto = null; return; }
+  const pos = estado.ranking.findIndex(j => j.uid === estado.usuario.uid);
+  if (pos >= 0) estado.miPuesto = pos + 1;
+  else if (!(estado.miScore.puntos > 0)) estado.miPuesto = null;
+  else {
+    try {
+      const { fsMod, db } = fb;
+      const mejores = fsMod.query(fsMod.collection(db, "scores"), fsMod.where("puntos", ">", estado.miScore.puntos));
+      const c = await conTimeout(fsMod.getCountFromServer(mejores), 6000);
+      estado.miPuesto = c.data().count + 1;
+    } catch (_) { estado.miPuesto = null; }
+  }
+  if (estado.miPuesto !== anterior && ["ranking", "perfil"].includes(rutaActual())) navegar();
 }
 
 function cargarMiScore() {
@@ -167,7 +218,8 @@ function cargarMiScore() {
     estado.miScore = s.exists()
       ? s.data()
       : { puntos: 0, panes: 0, vidas: 0, nivel: "Aún sin jugar" };
-    if (rutaActual() === "progreso") navegar();
+    calcularMiPuesto();
+    if (rutaActual() === "perfil") navegar();
   }, err => console.warn("Progreso:", err.message));
 }
 
@@ -376,6 +428,17 @@ const avatar = (nombre, cls = "") => {
 const nombreJugadorActual = () =>
   (estado.usuario && (estado.usuario.displayName || (estado.perfil && estado.perfil.nombre))) || "";
 
+// v1.1: insignia de cambio reciente (sube de puesto, suma puntos, entra nuevo) durante 15 s
+const marcaCambio = uid => {
+  const c = estado.cambiosRanking && Date.now() - estado.cambiosEn < 15000 ? estado.cambiosRanking.get(uid) : null;
+  if (!c) return { html: "", cls: "" };
+  if (c.tipo === "nuevo") return { html: '<em class="delta nuevo">NUEVO</em>', cls: " destello" };
+  const partes = [];
+  if (c.sube > 0) partes.push("▲" + c.sube);
+  if (c.delta) partes.push("+" + c.delta);
+  return { html: `<em class="delta ${c.sube > 0 ? "sube" : "pts"}">${partes.join(" ")}</em>`, cls: " destello" };
+};
+
 const filaRanking = (j, i, max) => {
   const soyYo = estado.usuario && (j.uid === estado.usuario.uid || j.nombre === nombreJugadorActual());
   const fecha = j.fecha ? new Date(j.fecha).toLocaleDateString("es-MX") : "";
@@ -384,26 +447,29 @@ const filaRanking = (j, i, max) => {
     fecha,
     (j.panes !== null && j.panes !== undefined) ? j.panes + " panes" : ""
   ].filter(Boolean).join(" · ");
-  return `<div class="row${soyYo ? " yo" : ""}">
+  const m = marcaCambio(j.uid);
+  return `<div class="row${soyYo ? " yo" : ""}${m.cls}" style="--i:${i}">
     <b class="pos">${i + 1}</b>
     ${avatar(j.nombre)}
-    <span class="r-nombre">${j.nombre}${soyYo ? ' <em class="tu">tú</em>' : ""}</span>
-    <span class="r-meta">${meta}</span>
-    <b class="r-pts">${j.puntos}<small> pts</small></b>
+    <span class="r-nombre">${esc(j.nombre)}${soyYo ? ' <em class="tu">tú</em>' : ""}${m.html}</span>
+    <span class="r-meta">${esc(meta)}</span>
+    <b class="r-pts"><span data-cuenta="${j.puntos}">${j.puntos}</span><small> pts</small></b>
     <div class="bar" style="width:${(j.puntos / max) * 100}%"></div>
   </div>`;
 };
 
 // v0.8: podio con pedestales a distinta altura y corona para el 1er lugar
-const podio = (j, pos) =>
-  `<div class="podio p${pos}">
+const podio = (j, pos) => {
+  const m = marcaCambio(j.uid);
+  return `<div class="podio p${pos}${m.cls}">
      ${pos === 1 ? CORONA : ""}
      <b class="medalla">${pos}</b>
      ${avatar(j.nombre, "grande")}
-     <span class="p-nombre">${j.nombre}</span>
-     <b class="p-pts">${j.puntos} pts</b>
+     <span class="p-nombre">${esc(j.nombre)}</span>
+     <b class="p-pts"><span data-cuenta="${j.puntos}">${j.puntos}</span> pts</b>${m.html}
      <div class="base"></div>
    </div>`;
+};
 
 // tarjeta de personaje; el peligro alto (jefe) se pinta en rojo ladrillo
 const fichaPersona = e => `
@@ -595,48 +661,42 @@ const vistas = {
 
   // v0.8: podio con pedestales + filas animadas, sin leyenda abajo
   ranking: () => {
-    const max = Math.max(...estado.ranking.map(j => j.puntos), 1);
-    const top = estado.ranking.slice(0, 3);
+    const lista = estado.ranking.slice(0, 10);
+    const max = Math.max(...lista.map(j => j.puntos), 1);
+    const entra = !estado.rkAnimado;                      // la entrada animada solo corre la primera vez
+    const top = lista.slice(0, 3);
     const hayPodio = top.length === 3;
     const podios = hayPodio ? `<div class="podios">${podio(top[1], 2)}${podio(top[0], 1)}${podio(top[2], 3)}</div>` : "";
-    const resto = (hayPodio ? estado.ranking.slice(3) : estado.ranking)
+    const resto = (hayPodio ? lista.slice(3) : lista)
       .map((j, i) => filaRanking(j, i + (hayPodio ? 3 : 0), max)).join("");
-    return `<h2>Ranking de panaderos</h2>${podios}${resto}`;
-  },
-
-  progreso: () => {
-    if (!fb) {
-      const p = estado.progreso;
-      return `<h2>Mi progreso</h2>
-        <div class="stats">
-          ${stat(p.panes, "panes recogidos", ICONO.pan)}${stat(p.vidas, "vidas", ICONO.vida)}${stat(p.puntos, "puntos", ICONO.puntos)}
-        </div>
-        <p>Nivel actual: <b>${p.nivel}</b>.</p>
-        <p class="nota">Datos de ejemplo. Pega la configuración de tu proyecto Firebase al inicio de <b>app.js</b> (ver guía) para activar el login y tu progreso real.</p>`;
-    }
-    if (!estado.usuario) {
-      return `<h2>Mi progreso</h2>
-        <p>Entra con tu cuenta para ver tus panes, vidas y puntos reales sincronizados desde el juego.</p>
-        <a class="btn" href="#perfil">Ir a tu perfil para entrar</a>
-        <p class="nota">¿Aún no tienes cuenta? Desde <b>Tu perfil</b> puedes crearla y elegir con qué nombre te verán en el ranking.</p>`;
-    }
-    const s = estado.miScore;
-    const cuerpo = s
-      ? `<div class="stats">
-           ${stat(s.panes ?? 0, "panes recogidos", ICONO.pan)}${stat(s.vidas ?? 0, "vidas", ICONO.vida)}${stat(s.puntos ?? 0, "puntos", ICONO.puntos)}
-         </div>
-         <p>Nivel alcanzado: <b>${s.nivel ?? "Aún sin jugar"}</b>.</p>
-         <h3>Tu curva de partidas</h3>
-         ${bloqueGrafica()}
-         <p class="nota">Sesión: <b>${estado.usuario.email}</b>. El juego actualiza estos datos al terminar un nivel o una partida.</p>`
-      : `<p>Cargando tu progreso...</p>`;
-    return `<h2>Mi progreso</h2>${cuerpo}`;
+    const enVivo = estado.fuente === "firebase" && !estado.rankingDeCache;
+    const etiqueta = enVivo ? "En vivo" : estado.fuente === "firebase" ? "Copia guardada" : "Ejemplo";
+    const sub = enVivo
+      ? 'Se actualiza solo cuando alguien suma puntos · <span id="rk-hace">actualizado ahora</span>'
+      : estado.fuente === "firebase"
+        ? "Sin conexión: estás viendo la última copia guardada. Se pondrá en vivo al volver internet."
+        : "Datos de ejemplo mientras no hay conexión con la nube.";
+    return `<div class="${entra ? "entra" : ""}">
+      <div class="rk-cab">
+        <h2>Top 10 panaderos</h2>
+        <span class="en-vivo${enVivo ? "" : " apagado"}"><i class="punto-vivo"></i>${etiqueta}</span>
+      </div>
+      <p class="rk-sub">${sub}</p>
+      ${resumenRanking(lista)}
+      ${tuPosicion(lista)}
+      ${podios}${resto}
+    </div>`;
   },
 
   perfil: () => {
     if (!fb) {
+      const p = estado.progreso;
       return `<h2>Tu perfil</h2>
-        <p class="nota">Aquí gestionas tu cuenta de jugador: nombre, datos y sesión. Si el ranking muestra puntajes en vivo, esta pantalla funciona al instante; si no, revisa tu conexión.</p>`;
+        <div class="stats">
+          ${stat(p.panes, "panes recogidos", ICONO.pan)}${stat(p.vidas, "vidas", ICONO.vida)}${stat(p.puntos, "puntos", ICONO.puntos)}
+        </div>
+        <p>Nivel actual: <b>${esc(p.nivel)}</b>.</p>
+        <p class="nota">Datos de ejemplo. Aquí gestionas tu cuenta de jugador: nombre, progreso y sesión. Cuando haya conexión con la nube verás tus números reales.</p>`;
     }
     if (!estado.usuario) {
       return `<h2>Tu perfil</h2>
@@ -664,18 +724,19 @@ const vistas = {
     const creado = estado.perfil && estado.perfil.creado && estado.perfil.creado.toDate ? estado.perfil.creado.toDate() : null;
     const s = estado.miScore;
     const pos = estado.ranking.findIndex(j => j.uid === u.uid);
-    const puesto = pos >= 0
-      ? `Vas en el <b>puesto ${pos + 1}</b> del ranking global.`
+    const lugar = pos >= 0 ? pos + 1 : estado.miPuesto;     // v1.1: puesto real aunque no estes en el Top 20
+    const puesto = lugar
+      ? `Vas en el <b>puesto ${lugar}</b> del ranking global.`
       : "Aún no apareces en el ranking: termina un nivel en el juego para sumar puntos.";
     // v0.9: conteo real de partidas guardadas (respaldo: las ya cargadas).
     const partidasJugadas = estado.totalPartidas ?? estado.partidas.length;
     const numeros = s
       ? `<div class="stats">
-           ${stat(s.puntos ?? 0, "mejor puntaje", ICONO.puntos)}${stat(s.panes ?? 0, "panes recogidos", ICONO.pan)}${stat(partidasJugadas, "partidas registradas", ICONO.partida)}${stat(pos >= 0 ? "#" + (pos + 1) : "—", "puesto en el ranking", ICONO.medalla)}
+           ${stat(s.puntos ?? 0, "mejor puntaje", ICONO.puntos)}${stat(s.panes ?? 0, "panes recogidos", ICONO.pan)}${stat(partidasJugadas, "partidas registradas", ICONO.partida)}${stat(lugar ? "#" + lugar : "—", "puesto en el ranking", ICONO.medalla)}
          </div>
          <h3>Tu curva de partidas</h3>
          ${bloqueGrafica()}
-         <p>Tu mejor partida suma <b>${s.puntos ?? 0} puntos</b>, con <b>${s.panes ?? 0} panes</b> recogidos, y llegaste hasta <b>${s.nivel ?? "el inicio"}</b>.</p>`
+         <p>Tu mejor partida suma <b>${s.puntos ?? 0} puntos</b>, con <b>${s.panes ?? 0} panes</b> recogidos, y llegaste hasta <b>${esc(s.nivel ?? "el inicio")}</b>. Vidas actuales: <b>${s.vidas ?? 0}</b>.</p>`
       : `<p>Cargando tus números...</p>`;
     // v0.9: Top 10 con fecha, medallas para los tres primeros y conteo total.
     const demas = estado.totalPartidas && estado.totalPartidas > estado.partidas.length
@@ -699,6 +760,7 @@ const vistas = {
          <p class="nota">Estas son tus <b>10 mejores partidas</b> de todos los tiempos, con la fecha en que las jugaste.${demas} Cada partida (ganada o perdida) se registra sola.</p>`
       : `<p class="nota">Aún no hay partidas registradas. Juega en Unity con tu sesión iniciada: al ganar, perder o pasar de nivel, la partida queda guardada aquí.</p>`;
     return `<h2>Tu perfil</h2>
+      <p class="nota">Aquí está todo junto: tu cuenta, tu progreso y tus mejores partidas.</p>
       <div class="card perfil-cab">
         ${avatar(nombre, "xl")}
         <div>
@@ -728,7 +790,7 @@ const vistas = {
     <p>Novedades, trucos y gritos de guerra de los panaderos de Morelia. Puedes publicar aunque no tengas internet: tu mensaje queda guardado en el dispositivo y se envía solo cuando regresa la red.</p>
     <div class="muro-barra">
       <button class="btn alt" id="btn-buscar" type="button" aria-expanded="false" aria-controls="barra-busqueda">${ICONO_LUPA} Buscar</button>
-      <button class="btn" id="btn-perfil-modal" type="button">${ICONO_USUARIO} Mi perfil</button>
+      <button class="btn" id="btn-perfil-modal" type="button">${ICONO_USUARIO} Perfil del muro</button>
       <span id="estado-red" class="chip-red" role="status"></span>
     </div>
     <div id="barra-busqueda" class="busqueda" hidden>
@@ -1207,11 +1269,83 @@ function iniciarShell() {
 }
 
 
-const TITULOS = { inicio: "Inicio", juego: "El juego", ranking: "Ranking", muro: "Muro", progreso: "Mi progreso", perfil: "Tu perfil", acerca: "Acerca" };
-const rutaActual = () => location.hash.slice(1) in vistas ? location.hash.slice(1) : "inicio";
+// ---------------------------------------------------------------- v1.1 · Top 10 "vivo"
+function resumenRanking(lista) {
+  if (!lista.length) return "";
+  const lider = lista[0];
+  const panes = lista.reduce((t, j) => t + (j.panes || 0), 0);
+  const entrada = lista.length >= 10 ? lista[9].puntos + 1 : 1;
+  return `<div class="rk-resumen">
+    <div class="rk-dato"><small>Líder</small><b>${esc(lider.nombre)}</b><span>${lider.puntos} pts</span></div>
+    <div class="rk-dato"><small>Panes del Top 10</small><b><span data-cuenta="${panes}">${panes}</span></b><span>recogidos entre todos</span></div>
+    <div class="rk-dato"><small>Para entrar al Top 10</small><b><span data-cuenta="${entrada}">${entrada}</span> pts</b><span>${lista.length >= 10 ? "supera al puesto 10" : "¡aún hay lugares libres!"}</span></div>
+  </div>`;
+}
 
+function tuPosicion(lista) {
+  if (!fb) return "";
+  if (!estado.usuario) {
+    return `<div class="card tu-pos"><b>¿Y tú, panadero?</b>
+      <p>Entra a tu perfil para ver en qué puesto vas y cuántos puntos te faltan.</p>
+      <a class="btn alt" href="#perfil">Entrar</a></div>`;
+  }
+  const s = estado.miScore;
+  if (!s || !(s.puntos > 0)) {
+    return `<div class="card tu-pos"><b>Aún no apareces en el ranking</b>
+      <p>Termina un nivel en el juego para sumar puntos y entrar a la competencia.</p></div>`;
+  }
+  const pos = lista.findIndex(j => j.uid === estado.usuario.uid);
+  if (pos === 0) {
+    return `<div class="card tu-pos"><b>¡Vas en primer lugar! 👑</b><p>Tienes <b>${s.puntos} pts</b>. Defiende tu corona.</p></div>`;
+  }
+  if (pos > 0) {
+    const falta = lista[pos - 1].puntos - s.puntos + 1;
+    return `<div class="card tu-pos"><b>¡Estás en el Top 10! Puesto #${pos + 1}</b>
+      <p>Tienes <b>${s.puntos} pts</b>. Te faltan <b>${falta} pts</b> para superar a ${esc(lista[pos - 1].nombre)}.</p></div>`;
+  }
+  const lugar = estado.miPuesto ? `Vas en el puesto <b>#${estado.miPuesto}</b> con <b>${s.puntos} pts</b>.` : `Tienes <b>${s.puntos} pts</b>.`;
+  const falta = lista.length >= 10 ? ` Te faltan <b>${lista[9].puntos - s.puntos + 1} pts</b> para entrar al Top 10.` : "";
+  return `<div class="card tu-pos"><b>Sigues en la carrera</b><p>${lugar}${falta}</p></div>`;
+}
+
+// "actualizado hace X s" se refresca solo, sin redibujar la pantalla
+function actualizarHace() {
+  const el = document.getElementById("rk-hace");
+  if (!el || !estado.rankingEn) return;
+  const seg = Math.max(0, Math.round((Date.now() - estado.rankingEn) / 1000));
+  el.textContent = seg < 5 ? "actualizado ahora" : seg < 60 ? "actualizado hace " + seg + " s" : "actualizado hace " + Math.floor(seg / 60) + " min";
+}
+
+// Los numeros del ranking "cuentan" desde 0 la primera vez que entras (respeta reduce-motion)
+function animarContadores(raiz) {
+  if (!raiz || (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches)) return;
+  raiz.querySelectorAll("[data-cuenta]").forEach(el => {
+    const meta = Number(el.dataset.cuenta);
+    if (!Number.isFinite(meta) || meta <= 0) return;
+    const t0 = performance.now(), dur = 800;
+    el.textContent = "0";
+    const paso = ahora => {
+      const k = Math.min(1, (ahora - t0) / dur);
+      el.textContent = Math.round(meta * (1 - Math.pow(1 - k, 3)));
+      if (k < 1 && el.isConnected) requestAnimationFrame(paso); else el.textContent = String(meta);
+    };
+    requestAnimationFrame(paso);
+  });
+}
+
+const TITULOS = { inicio: "Inicio", juego: "El juego", ranking: "Ranking", muro: "Muro", perfil: "Tu perfil", acerca: "Acerca" };
+// v1.1: "Mi progreso" y "Perfil" son una sola pantalla; los enlaces viejos a #progreso siguen funcionando
+const rutaActual = () => {
+  let h = location.hash.slice(1);
+  if (h === "progreso") h = "perfil";
+  return h in vistas ? h : "inicio";
+};
+
+let temporizadorRanking = null;
 function navegar() {
   const ruta = rutaActual();
+  clearInterval(temporizadorRanking);
+  if (ruta !== "ranking") estado.rkAnimado = false;      // la proxima visita vuelve a animarse
   const view = document.getElementById("view");
   view.innerHTML = vistas[ruta]();
   window.scrollTo(0, 0);
@@ -1231,6 +1365,15 @@ function navegar() {
 
 function conectarEventos(ruta) {
   if (ruta === "muro") conectarMuro();
+  if (ruta === "ranking") {
+    // la entrada animada se reserva para cuando ya hay datos reales (no se gasta con los de ejemplo)
+    if (!estado.rkAnimado && (estado.fuente === "firebase" || !FIREBASE_LISTO)) {
+      animarContadores(document.getElementById("view"));
+      estado.rkAnimado = true;
+    }
+    actualizarHace();
+    temporizadorRanking = setInterval(actualizarHace, 5000);
+  }
   if (ruta === "perfil") {
     const form = document.getElementById("form-login");
     if (form) {

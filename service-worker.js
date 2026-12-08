@@ -12,7 +12,7 @@ const FIRESTORE_POSTS_URL =
   `https://firestore.googleapis.com/v1/projects/${FIREBASE_PROJECT_ID}/databases/(default)/documents/posts`;
 const TAG_SYNC = "sync-firebase-posts";                  // misma etiqueta que registra app.js
 
-const CACHE = "josh-panes-v14";
+const CACHE = "josh-panes-v15";
 const SHELL = [
   "./", "index.html", "styles.css", "app.js", "manifest.json", "offline.html",
   "js/idb.js", "js/db.js", "js/firebase-config.js",

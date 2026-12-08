@@ -272,3 +272,48 @@ h3.modal-titulo{font-family:Georgia,"Times New Roman",serif;font-size:1.35rem;te
   .icono-btn.girando svg{animation:gira .9s linear infinite}
   .post.nuevo{animation:hornea .5s ease-out}
 }
+
+/* =====================================================================
+   v1.1 · TOP 10 "VIVO" + perfil unificado
+   ===================================================================== */
+.rk-cab{display:flex;flex-wrap:wrap;align-items:center;gap:.4rem .9rem}
+.rk-cab h2{margin:0}
+.en-vivo{display:inline-flex;align-items:center;gap:.45rem;font-size:.78rem;font-weight:800;letter-spacing:.07em;text-transform:uppercase;color:#1b6b21;border:1.5px solid #2e7d32;border-radius:2rem;padding:.22rem .75rem;background:#e8f5e9}
+.en-vivo.apagado{color:var(--corteza);border-color:var(--corteza);background:rgba(139,90,43,.07)}
+.punto-vivo{display:inline-block;width:.55rem;height:.55rem;border-radius:50%;background:#2e7d32}
+.apagado .punto-vivo{background:var(--corteza)}
+.rk-sub{margin:.35rem 0 1rem;color:var(--corteza);font-size:.92rem}
+
+.rk-resumen{display:grid;grid-template-columns:repeat(auto-fit,minmax(9.5rem,1fr));gap:.8rem;margin:.4rem 0 1rem}
+.rk-dato{border:2px solid var(--borde);border-radius:.85rem;background:var(--blanco);padding:.7rem .85rem;min-width:0}
+.rk-dato small{display:block;font-size:.7rem;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--corteza)}
+.rk-dato b{display:block;font:700 1.35rem Georgia,serif;margin-top:.1rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rk-dato span{font-size:.84rem;opacity:.8}
+.rk-dato b span{font-size:inherit;opacity:1}
+
+.tu-pos{border-color:var(--horneado);background:linear-gradient(180deg,#FFF7E6,var(--blanco));margin-bottom:1.1rem}
+.tu-pos b{display:block;font:700 1.18rem Georgia,serif}
+.tu-pos p{margin:.3rem 0 0}
+.tu-pos .btn{margin-top:.7rem;display:inline-block}
+
+.delta{font-style:normal;font-size:.7rem;font-weight:800;border-radius:.6rem;padding:.06rem .45rem;margin-left:.4rem;vertical-align:middle;white-space:nowrap}
+.delta.sube{background:#e3f4e4;color:#1b6b21;border:1.5px solid #2e7d32}
+.delta.pts{background:#fff3d6;color:#8a5a00;border:1.5px solid var(--horneado)}
+.delta.nuevo{background:var(--horneado);color:var(--choco);border:1.5px solid var(--horneado)}
+.podio .delta{margin:.2rem 0 .2rem}
+
+@keyframes sube-base{from{transform:scaleY(0)}}
+@keyframes entra-fila{from{opacity:0;transform:translateX(-14px)}}
+@keyframes destello{0%,100%{box-shadow:0 0 0 0 rgba(224,163,58,0)}35%{box-shadow:0 0 0 5px rgba(224,163,58,.55)}}
+@keyframes pulso{0%{box-shadow:0 0 0 0 rgba(46,125,50,.55)}100%{box-shadow:0 0 0 .6rem rgba(46,125,50,0)}}
+@media(prefers-reduced-motion:no-preference){
+  .punto-vivo{animation:pulso 1.6s ease-out infinite}
+  .apagado .punto-vivo{animation:none}
+  .entra .podio{animation:hornea .5s ease-out both}
+  .entra .podio.p2{animation-delay:.05s}.entra .podio.p1{animation-delay:.15s}.entra .podio.p3{animation-delay:.25s}
+  .entra .podio .base{transform-origin:bottom;animation:sube-base .8s cubic-bezier(.2,.8,.2,1) both}
+  .entra .podio.p2 .base{animation-delay:.1s}.entra .podio.p1 .base{animation-delay:.25s}.entra .podio.p3 .base{animation-delay:.4s}
+  .entra .row{animation:entra-fila .45s ease-out both;animation-delay:calc(var(--i,3) * 70ms)}
+  .row.destello,.podio.destello{animation:destello 1.4s ease-out 2}
+  .entra .row.destello{animation:entra-fila .45s ease-out both,destello 1.4s ease-out 2;animation-delay:calc(var(--i,3) * 70ms),.6s}
+}
